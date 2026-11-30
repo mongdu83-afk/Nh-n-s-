@@ -253,6 +253,9 @@ var CTKM = (function(){
     Object.entries(OP).forEach(([h, m]) => { const mk = (ord[h].day||"").slice(0,7); if(!mk) return; Object.keys(m).forEach(pk => { const kl = keyLabel[pk]; if(!kl || kl.camp) return; const key = `TX-${mk}`;
       const c = CAMPS[key] || (CAMPS[key] = { key, kind:"regular", label:`Chương trình thường xuyên T${Number(mk.slice(5,7))}/${mk.slice(0,4)}`, from:`${mk}-01`, to:addDays(addDays(`${mk}-01`, 32).slice(0,7)+"-01", -1), pks:new Set() }); c.pks.add(pk); }); });
     CAMPS.__all = { key:"__all", kind:"all", label:"Toàn bộ file", from:base.fileFrom, to:base.fileTo, pks:new Set(Object.keys(P)) };
+    // Phương 30/11: voucher hạng thẻ và đổi điểm không tính vào chi phí khuyến mại → bỏ khỏi mọi báo cáo (doanh thu vẫn tính trước khi trừ)
+    Object.values(CAMPS).forEach(c => { [...c.pks].forEach(pk => { const f = keyLabel[pk] && keyLabel[pk].fam; if(f==="hangthe" || f==="doidiem") c.pks.delete(pk); }); });
+    Object.keys(CAMPS).forEach(k => { if(k!=="__all" && !CAMPS[k].pks.size) delete CAMPS[k]; });
     return { P, OP, ord, byH, keyLabel, CAMPS, unnamed, fileFrom:base.fileFrom, fileTo:base.fileTo, today };
   }
 
@@ -570,14 +573,15 @@ function render(){
       return row; }).join("")}</tbody></table>
     ${progs.length > 40 ? `<button class="btn btnGhost" id="showAll" style="margin-top:6px">${S.showAll ? "Thu gọn" : `Xem tất cả ${progs.length} chương trình`}</button>` : ""}</div>`;
   h += `<div class="card sec small" style="line-height:1.6"><b style="font-size:13.5px">Giải thích</b>
-    <div>• <b>Chi phí</b> = tiền khuyến mại đã chi: tiền giảm giá, voucher khách dùng, đổi điểm, và quà tặng tính theo giá bán của món quà.</div>
+    <div>• <b>Chi phí</b> = tiền khuyến mại đã chi: tiền giảm giá, voucher khách dùng và quà tặng tính theo giá bán của món quà.</div>
     <div>• <b>Doanh thu các đơn</b> = tổng tiền các đơn có dùng chương trình, tính theo giá trước khi giảm.</div>
     <div>• <b>Chi phí / Doanh thu</b> = cứ 100đ doanh thu thì tốn bao nhiêu đồng khuyến mại. <span style="color:#16A34A;font-weight:700">Xanh</span>: tốt (từ 5,5% trở xuống) · <span style="color:#D98A1F;font-weight:700">Cam</span>: cần để ý (5,5–10%) · <span style="color:#B0483A;font-weight:700">Đỏ</span>: tốn nhiều (trên 10%). Ở tổng chung và nhà thuốc: xanh đến 2%, cam đến 3%, đỏ trên 3%.</div>
     <div>• <b>Bình quân 1 đơn</b> = doanh thu các đơn chia cho số đơn.</div>
     <div>• <b>Tiền giảm / DT sản phẩm</b> = tiền giảm so với doanh thu của chính sản phẩm được giảm giá.</div>
+    <div>• <b>Voucher hạng thẻ và đổi điểm tích luỹ</b> không tính vào chi phí khuyến mại nên không có trong báo cáo.</div>
     <div>• <b>Đơn sát ngưỡng</b>: đơn chỉ thiếu ≤ 20% là đạt mức voucher/quà theo giá trị hoá đơn (ví dụ thiếu dưới 40k với mức 199k; mức "hàng hệ số 1" tính theo tiền hàng hệ số 1 trong đơn). Nhân viên có từ 5 đơn sát ngưỡng trở lên được đánh dấu ⚠ để nhắc tư vấn thêm 1 món.</div>
     <div>• Tên có dấu <b>*</b>: file không ghi tên chương trình nên app tự đặt tên theo sản phẩm (quà tặng hoặc giảm giá).</div>
-    <div>• <b>App chỉ thấy khuyến mại có ghi trên đơn bán</b> (dòng voucher, giảm giá, đổi điểm, quà 0đ). Quà phát tay không nhập vào đơn trên POS thì nhà thuốc khai báo bằng "Form khai báo quà" (nút ở trên cùng) và tải lên cùng file bán hàng; quà này nằm ở nhóm "Quà tặng nhà thuốc khai báo". Muốn tính chi phí / doanh thu của quà thì mỗi dòng cần ghi mã đơn hàng POS.</div></div>`;
+    <div>• <b>App chỉ thấy khuyến mại có ghi trên đơn bán</b> (dòng voucher, giảm giá, quà 0đ). Quà phát tay không nhập vào đơn trên POS thì nhà thuốc khai báo bằng "Form khai báo quà" (nút ở trên cùng) và tải lên cùng file bán hàng; quà này nằm ở nhóm "Quà tặng nhà thuốc khai báo". Muốn tính chi phí / doanh thu của quà thì mỗi dòng cần ghi mã đơn hàng POS.</div></div>`;
   out.innerHTML = h;
 }
 
