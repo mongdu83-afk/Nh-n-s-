@@ -273,19 +273,19 @@ var CTKM = (function(){
     const revOf = set => { let r = 0; set.forEach(h => { r += ord[h].r0 || 0; }); return r; };
     Object.values(GG).forEach(g => { let r = 0; g.hdr.forEach(h => (byH[h]||[]).forEach(l => { if(l.amount > 0 && (g.skus.has(l.sku) || (g.type==="combo" && l.name===g.name))) r += l.amount; })); g.skuRev = r; });
     const R = Math.round;
-    const programs = Object.values(GG).map(g => ({ type:g.type, name:g.name, family:g.fam, ids:g.ids.size, codes:[...g.ids].map(k => k.split("|").slice(1).join("|")), named:g.named, time:g.time, o:g.hdr.size, q:R(g.qty), c:R(g.cost), sku:R(g.skuRev), r:R(revOf(g.hdr)), noPrice:g.noPrice,
+    const programs = Object.values(GG).map(g => ({ type:g.type, name:g.name, family:g.fam, v:[...g.hdr].filter(h => ord[h].virt).length, ids:g.ids.size, codes:[...g.ids].map(k => k.split("|").slice(1).join("|")), named:g.named, time:g.time, o:g.hdr.size, q:R(g.qty), c:R(g.cost), sku:R(g.skuRev), r:R(revOf(g.hdr)), noPrice:g.noPrice,
       byShop:Object.fromEntries(Object.entries(g.byShop).map(([s, b]) => [s, { o:b.hdr.size, q:R(b.q), c:R(b.c), r:R(revOf(b.hdr)) }])) })).sort((a, b) => b.c - a.c || b.o - a.o);
     const FAM = {};
     Object.values(GG).forEach(g => { const x = FAM[g.fam] || (FAM[g.fam] = { hdr:new Set(), cost:0, qty:0, skuRev:0, progs:0, byShop:{} }); g.hdr.forEach(h => x.hdr.add(h)); x.cost += g.cost; x.qty += g.qty; x.skuRev += g.skuRev; x.progs++;
       Object.entries(g.byShop).forEach(([s, b]) => { const y = x.byShop[s] || (x.byShop[s] = { hdr:new Set(), c:0, q:0 }); b.hdr.forEach(h => y.hdr.add(h)); y.c += b.c; y.q += b.q; }); });
-    const families = FAMS.filter(([k]) => FAM[k]).map(([k, label]) => { const x = FAM[k]; return { key:k, label, progs:x.progs, o:x.hdr.size, q:R(x.qty), c:R(x.cost), sku:R(x.skuRev), r:R(revOf(x.hdr)),
+    const families = FAMS.filter(([k]) => FAM[k]).map(([k, label]) => { const x = FAM[k]; return { key:k, label, progs:x.progs, v:[...x.hdr].filter(h => ord[h].virt).length, o:x.hdr.size, q:R(x.qty), c:R(x.cost), sku:R(x.skuRev), r:R(revOf(x.hdr)),
       byShop:Object.fromEntries(Object.entries(x.byShop).map(([s, b]) => [s, { o:b.hdr.size, q:R(b.q), c:R(b.c), r:R(revOf(b.hdr)) }])) }; });
     const shops = {}; const chain = { rev:0, orders:0, promoOrders:[...promoH].filter(h => !ord[h].virt).length, promoRev:0, cost:0, byType:{} };
     Object.entries(ord).forEach(([h, o]) => { if(!inP(h) || o.virt) return; const s = shops[o.s] || (shops[o.s] = { rev:0, n:0, pn:0, prev:0, cost:{} }); s.rev += o.r0; s.n++; chain.rev += o.r0; chain.orders++; if(promoH.has(h)){ s.pn++; s.prev += o.r0; chain.promoRev += o.r0; } });
     Object.values(GG).forEach(g => Object.entries(g.byShop).forEach(([s, b]) => { const x = shops[s] || (shops[s] = { rev:0, n:0, pn:0, prev:0, cost:{} }); x.cost[g.fam] = (x.cost[g.fam] || 0) + b.c; }));
     Object.values(shops).forEach(s => { Object.keys(s.cost).forEach(k => { s.cost[k] = R(s.cost[k]); }); s.rev = R(s.rev); s.prev = R(s.prev); });
     const BT = {}; Object.values(GG).forEach(g => { const x = BT[g.type] || (BT[g.type] = { cost:0, progs:0, hdr:new Set(), qty:0, skuRev:0 }); x.cost += g.cost; x.progs++; g.hdr.forEach(h => x.hdr.add(h)); x.qty += g.qty; x.skuRev += g.skuRev; });
-    Object.entries(BT).forEach(([t, x]) => { chain.byType[t] = { cost:R(x.cost), progs:x.progs, orders:x.hdr.size, qty:R(x.qty), skuRev:R(x.skuRev), r:R(revOf(x.hdr)) }; chain.cost += x.cost; });
+    Object.entries(BT).forEach(([t, x]) => { chain.byType[t] = { cost:R(x.cost), progs:x.progs, v:[...x.hdr].filter(h => ord[h].virt).length, orders:x.hdr.size, qty:R(x.qty), skuRev:R(x.skuRev), r:R(revOf(x.hdr)) }; chain.cost += x.cost; });
     chain.cost = R(chain.cost); chain.rev = R(chain.rev); chain.promoRev = R(chain.promoRev);
     const STF = {};
     Object.entries(ord).forEach(([h, o]) => { if(!inP(h) || o.virt) return; const nv = o.nv; if(!nv) return; const k = (o.s || "") + "|" + nv;
@@ -489,7 +489,7 @@ function render(){
   }
   // Theo loại
   h += `<div class="card sec scroll"><b>Theo loại</b><table><tbody><tr>${["Loại","Số chương trình","Số lượng","Số đơn","Chi phí","% trên tổng chi phí","Doanh thu các đơn","Chi phí / Doanh thu"].map((x,i) => `<th class="${i?"":"l"}">${x}</th>`).join("")}</tr>
-    ${Object.keys(CTKM.TYPES).filter(t => bt[t]).map(t => `<tr><td class="l">${CTKM.TYPES[t]}</td><td>${bt[t].progs}</td><td>${nf(bt[t].qty)}</td><td>${nf(bt[t].orders)}</td><td>${(t==="combo" && !bt[t].cost) ? "trong giá" : fm(bt[t].cost)}</td><td>${(t==="combo" && !bt[t].cost) ? "—" : pcs(pc(bt[t].cost, c.cost))}</td><td>${fm(bt[t].r)}</td><td>${t==="quakb" ? "—" : chip(pc(bt[t].cost, bt[t].r), 5.5, 10)}</td></tr>`).join("")}</tbody></table></div>`;
+    ${Object.keys(CTKM.TYPES).filter(t => bt[t]).map(t => `<tr><td class="l">${CTKM.TYPES[t]}</td><td>${bt[t].progs}</td><td>${nf(bt[t].qty)}</td><td>${nf(bt[t].orders)}</td><td>${(t==="combo" && !bt[t].cost) ? "trong giá" : fm(bt[t].cost)}</td><td>${(t==="combo" && !bt[t].cost) ? "—" : pcs(pc(bt[t].cost, c.cost))}</td><td>${fm(bt[t].r)}</td><td>${(t==="quakb" && bt[t].v) ? "—" : chip(pc(bt[t].cost, bt[t].r), 5.5, 10)}</td></tr>`).join("")}</tbody></table></div>`;
   // Theo nhà thuốc
   const shopFams = d.families.filter(f => f.c > 0); const shopRows = Object.entries(d.shops).filter(([s]) => s).sort((a,b) => a[0].localeCompare(b[0]));
   h += `<div class="card sec scroll"><b>Theo nhà thuốc</b><span class="hint">mỗi ô: tiền khuyến mại · doanh thu các đơn dùng nhóm đó · số đơn · tỷ lệ chi phí/doanh thu. Bấm vào 1 nhà thuốc để chỉ xem nhà thuốc đó</span><table><tbody>
@@ -502,10 +502,10 @@ function render(){
   // Theo nhóm chương trình
   h += `<div class="card sec scroll"><b>Theo nhóm chương trình</b><span class="hint">bấm vào 1 nhóm để xem từng chương trình trong nhóm</span><table><tbody>
     <tr>${["Nhóm chương trình","Số chương trình","Số đơn","Số lượng","Chi phí","% trên tổng chi phí","DT sản phẩm được KM","Doanh thu các đơn","Bình quân 1 đơn","Chi phí / Doanh thu"].map((x,i) => `<th class="${i?"":"l"}">${x}</th>`).join("")}</tr>
-    ${d.families.map(f => { const isO = S.famF===f.key; let row = `<tr class="click ${isO?"sel":""}" data-fam="${f.key}"><td class="l"><b>${esc(f.label)}</b></td><td>${f.progs}</td><td>${nf(f.o)}</td><td>${nf(f.q)}</td><td><b>${f.c ? fm(f.c) : "trong giá"}</b></td><td>${pcs(pc(f.c, c.cost))}</td><td>${f.sku ? fm(f.sku) : "—"}</td><td>${fm(f.r)}</td><td>${fm(f.o ? f.r/f.o : 0)}</td><td>${f.c && f.key!=="quakb" ? chip(pc(f.c, f.r), 5.5, 10) : "—"}</td></tr>`;
+    ${d.families.map(f => { const isO = S.famF===f.key; let row = `<tr class="click ${isO?"sel":""}" data-fam="${f.key}"><td class="l"><b>${esc(f.label)}</b></td><td>${f.progs}</td><td>${nf(f.o)}</td><td>${nf(f.q)}</td><td><b>${f.c ? fm(f.c) : "trong giá"}</b></td><td>${pcs(pc(f.c, c.cost))}</td><td>${f.sku ? fm(f.sku) : "—"}</td><td>${fm(f.r)}</td><td>${fm(f.o ? f.r/f.o : 0)}</td><td>${f.c && !(f.key==="quakb" && f.v) ? chip(pc(f.c, f.r), 5.5, 10) : "—"}</td></tr>`;
       if(isO) row += `<tr><td colspan="10" class="l" style="background:var(--paper)">${Object.entries(f.byShop).sort((a,b) => b[1].o-a[1].o).map(([s,b]) => `<span class="pill"><b>${esc(sn(s))}</b> · ${b.o} đơn · CP ${fm(b.c)} · DT ${fm(b.r)} · ${chip(pc(b.c, b.r), 5.5, 10)}</span>`).join("")}
         <table style="background:#fff"><tbody><tr>${["Chương trình trong nhóm","Thời gian","Số đơn","Số lượng","Chi phí","Doanh thu các đơn","Chi phí / Doanh thu"].map((x,i) => `<th class="${i<2?"l":""}">${x}</th>`).join("")}</tr>
-        ${d.programs.filter(p => p.family===f.key).map(p => `<tr><td class="l" style="max-width:420px">${esc(clean(p.name))}${p.ids>1 ? ` <span class="sub2">· ${p.ids} mã</span>` : ""}</td><td class="l small">${p.time && p.time[0] ? `${dm(p.time[0])} – ${dm(p.time[1])}` : "thường xuyên"}</td><td>${p.o}</td><td>${nf(p.q)}</td><td><b>${(p.type==="combo" && !p.c) ? "trong giá" : fm(p.c)}</b>${p.noPrice ? ' <span class="sub2" title="Có quà tặng chưa tìm được giá bán, tính 0đ">*</span>' : ""}</td><td>${fm(p.r)}</td><td>${p.type==="quakb" ? "—" : chip(pc(p.c, p.r), 5.5, 10)}</td></tr>`).join("")}</tbody></table></td></tr>`;
+        ${d.programs.filter(p => p.family===f.key).map(p => `<tr><td class="l" style="max-width:420px">${esc(clean(p.name))}${p.ids>1 ? ` <span class="sub2">· ${p.ids} mã</span>` : ""}</td><td class="l small">${p.time && p.time[0] ? `${dm(p.time[0])} – ${dm(p.time[1])}` : "thường xuyên"}</td><td>${p.o}</td><td>${nf(p.q)}</td><td><b>${(p.type==="combo" && !p.c) ? "trong giá" : fm(p.c)}</b>${p.noPrice ? ' <span class="sub2" title="Có quà tặng chưa tìm được giá bán, tính 0đ">*</span>' : ""}</td><td>${fm(p.r)}</td><td>${(p.type==="quakb" && p.v) ? "—" : chip(pc(p.c, p.r), 5.5, 10)}</td></tr>`).join("")}</tbody></table></td></tr>`;
       return row; }).join("")}</tbody></table></div>`;
   // Theo nhân viên
   const st = d.staff.filter(x => S.shopF==="all" || x.s===S.shopF).sort((a,b) => String(a.s).localeCompare(String(b.s)) || b.pn-a.pn || b.c-a.c); const stS = S.staffAll ? st : st.slice(0, 40);
@@ -525,7 +525,7 @@ function render(){
     <table><tbody><tr>${["Chương trình","Loại","Số đơn","Số lượng","Chi phí","DT sản phẩm được KM","Tiền giảm / DT sản phẩm","Doanh thu các đơn","Bình quân 1 đơn","Chi phí / Doanh thu"].map((x,i) => `<th class="${i<2?"l":""}">${x}</th>`).join("")}</tr>
     ${shown.map(p => { const k = p.type+"|"+p.name; const isO = S.open===k;
       let row = `<tr class="click ${isO?"sel":""}" data-prog="${esc(k)}"><td class="l" style="max-width:380px">${esc(clean(p.name))}${!p.named ? ' <span class="sub2" title="File không ghi tên chương trình, app tự đặt tên theo sản phẩm">*</span>' : ""}${p.ids>1 ? ` <span class="sub2">· ${p.ids} mã</span>` : ""}${p.time && p.time[0] ? `<div class="sub2">${dm(p.time[0])} – ${dm(p.time[1])}</div>` : ""}</td>
-        <td class="l">${CTKM.TYPES[p.type]}</td><td>${p.o}</td><td>${nf(p.q)}</td><td><b>${(p.type==="combo" && !p.c) ? "trong giá" : fm(p.c)}</b>${p.noPrice ? ` <span class="sub2" title="Có quà tặng chưa tìm được giá bán, tính 0đ">*</span>` : ""}</td><td>${p.sku ? fm(p.sku) : "—"}</td><td>${p.sku && !(p.type==="combo" && !p.c) ? chip(pc(p.c, p.sku), 10, 20) : "—"}</td><td>${fm(p.r)}</td><td>${fm(p.o ? p.r/p.o : 0)}</td><td>${p.type==="quakb" ? "—" : chip(pc(p.c, p.r), 5.5, 10)}</td></tr>`;
+        <td class="l">${CTKM.TYPES[p.type]}</td><td>${p.o}</td><td>${nf(p.q)}</td><td><b>${(p.type==="combo" && !p.c) ? "trong giá" : fm(p.c)}</b>${p.noPrice ? ` <span class="sub2" title="Có quà tặng chưa tìm được giá bán, tính 0đ">*</span>` : ""}</td><td>${p.sku ? fm(p.sku) : "—"}</td><td>${p.sku && !(p.type==="combo" && !p.c) ? chip(pc(p.c, p.sku), 10, 20) : "—"}</td><td>${fm(p.r)}</td><td>${fm(p.o ? p.r/p.o : 0)}</td><td>${(p.type==="quakb" && p.v) ? "—" : chip(pc(p.c, p.r), 5.5, 10)}</td></tr>`;
       if(isO) row += `<tr><td colspan="10" class="l" style="background:var(--paper)">${Object.entries(p.byShop).sort((a,b) => b[1].o-a[1].o).map(([s,b]) => `<span class="pill"><b>${esc(sn(s))}</b> · ${b.o} đơn · CP ${fm(b.c)} · DT ${fm(b.r)} · ${chip(pc(b.c, b.r), 5.5, 10)}</span>`).join("")}<div class="sub2" style="margin-top:4px;overflow-wrap:anywhere">Mã CTKM: ${esc(p.codes.join(", "))}</div></td></tr>`;
       return row; }).join("")}</tbody></table>
     ${progs.length > 40 ? `<button class="btn btnGhost" id="showAll" style="margin-top:6px">${S.showAll ? "Thu gọn" : `Xem tất cả ${progs.length} chương trình`}</button>` : ""}</div>`;
@@ -536,7 +536,7 @@ function render(){
     <div>• <b>Bình quân 1 đơn</b> = doanh thu các đơn chia cho số đơn.</div>
     <div>• <b>Tiền giảm / DT sản phẩm</b> = tiền giảm so với doanh thu của chính sản phẩm được giảm giá.</div>
     <div>• Tên có dấu <b>*</b>: file không ghi tên chương trình nên app tự đặt tên theo sản phẩm (quà tặng hoặc giảm giá).</div>
-    <div>• <b>App chỉ thấy khuyến mại có ghi trên đơn bán</b> (dòng voucher, giảm giá, đổi điểm, quà 0đ). Quà phát tay không nhập vào đơn trên POS thì nhà thuốc khai báo bằng "Form khai báo quà" (nút ở trên cùng) và tải lên cùng file bán hàng; quà này nằm ở nhóm "Quà tặng nhà thuốc khai báo".</div></div>`;
+    <div>• <b>App chỉ thấy khuyến mại có ghi trên đơn bán</b> (dòng voucher, giảm giá, đổi điểm, quà 0đ). Quà phát tay không nhập vào đơn trên POS thì nhà thuốc khai báo bằng "Form khai báo quà" (nút ở trên cùng) và tải lên cùng file bán hàng; quà này nằm ở nhóm "Quà tặng nhà thuốc khai báo". Muốn tính chi phí / doanh thu của quà thì mỗi dòng cần ghi mã đơn hàng POS.</div></div>`;
   out.innerHTML = h;
 }
 
@@ -557,7 +557,7 @@ function giftTemplate(){
     ["2. Mã nhà thuốc: ghi như trên POS, ví dụ SHOP0073 (ghi NT073 hoặc 73 cũng được)."],
     ["3. Tên chương trình: ghi giống nhau cho cùng một chương trình, ví dụ \"Mang đơn thuốc nhận quà\", \"Vòng quay may mắn\"."],
     ["4. Chiến dịch tháng: ghi số tháng của chiến dịch (ví dụ 11) để quà được tính vào chiến dịch đó. Bỏ trống nếu là chương trình thường xuyên."],
-    ["5. Mã đơn hàng POS: nếu quà phát kèm 1 đơn bán thì ghi mã đơn (ví dụ DXB231126/12503) để app tính doanh thu đơn đó. Không có thì bỏ trống."],
+    ["5. Mã đơn hàng POS: ghi mã đơn khách được tặng quà (ví dụ DXB231126/12503), mỗi đơn 1 dòng. Có mã đơn thì app tính được chi phí quà / doanh thu đơn. Dòng không có mã đơn vẫn tính tiền quà nhưng không tính được tỷ lệ này."],
     ["6. Giá 1 món: giá hạch toán của quà. Thành tiền tự tính."],
     ["7. Xoá 2 dòng mẫu (chữ xám) trước khi gửi. Ngày ghi dạng ngày/tháng/năm."],
     ["8. Vào app Đánh giá CTKM, chọn file bán hàng cùng form này để xem báo cáo có tiền quà."]]);
