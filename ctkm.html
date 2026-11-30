@@ -76,7 +76,9 @@
   <div class="drop" id="drop">
     <label class="btn btnPrimary" for="f1">Chọn file bán hàng (.xlsx)</label>
     <input id="f1" type="file" accept=".xlsx,.xls" multiple hidden>
-    <span class="small muted">Chọn được nhiều file một lúc (nhiều nhà thuốc, nhiều tháng) hoặc kéo thả vào đây. Nên lấy thêm vài tuần trước đợt để có kỳ so sánh.</span>
+    <button class="btn btnGhost" id="giftTpl" type="button">⬇ Tải form khai báo quà</button>
+    <span class="small muted">Chọn được nhiều file một lúc (nhiều nhà thuốc, nhiều tháng, kèm form khai báo quà) hoặc kéo thả vào đây. Nên lấy thêm vài tuần trước đợt để có kỳ so sánh.</span>
+    <div class="small muted" style="width:100%">Quà phát tay không nhập vào đơn trên POS (quà khi mang đơn thuốc đến, quà vòng quay…): nhà thuốc tải "Form khai báo quà", ghi mỗi lần phát quà 1 dòng, rồi chọn form này cùng với file bán hàng để app cộng tiền quà vào báo cáo.</div>
     <div id="files" class="small" style="width:100%"></div>
   </div>
   <div id="out">
@@ -117,9 +119,31 @@ var CTKM = (function(){
         qty:num(g(r,"qty")), price:num(g(r,"price")), amount:num(g(r,"amount")) }); }
     return { lines:out, hasKm: map.km>=0 };
   }
+  // Form "Khai báo quà đã phát" (quà phát tay, không nhập trên đơn POS)
+  const GCOLS = { day:["ngày phát","ngày"], shop:["mã nhà thuốc","nhà thuốc","mã shop"], prog:["tên chương trình","chương trình"], month:["chiến dịch tháng","thuộc chiến dịch tháng"],
+    inv:["mã đơn hàng pos (nếu có)","mã đơn hàng"], sku:["mã quà","mã sp"], name:["tên quà","quà tặng"], qty:["số lượng"], price:["giá 1 món","giá hạch toán","đơn giá"], amount:["thành tiền"], staff:["người phát"], note:["ghi chú"] };
+  const shopCode = v => { const m = String(v||"").toUpperCase().match(/(\d{1,4})\s*$/); return m ? "SHOP" + m[1].padStart(4,"0") : String(v||"").trim(); };
+  function parseGiftAoA(aoa){
+    let hi = -1, map = null;
+    for(let i=0;i<Math.min(aoa.length,20);i++){ const h = (aoa[i]||[]).map(norm);
+      if(h.includes("tên chương trình") && h.includes("số lượng") && (h.includes("tên quà") || h.includes("mã quà"))){ hi = i; map = {}; for(const k in GCOLS) map[k] = h.findIndex(x => GCOLS[k].includes(x)); break; } }
+    if(hi<0) return null;
+    const g = (r,k) => map[k]>=0 ? r[map[k]] : undefined; const out = [];
+    for(let i=hi+1;i<aoa.length;i++){ const r = aoa[i]; if(!r) continue; const qty = num(g(r,"qty")); const prog = String(g(r,"prog")||"").trim(); const day = dayOf(g(r,"day"));
+      if(!qty || !prog || !day || /^dòng mẫu/i.test(String(g(r,"note")||"").trim())) continue; const price = num(g(r,"price")); const amount = num(g(r,"amount")) || price*qty; const mo = parseInt(g(r,"month"), 10);
+      out.push({ row:i+1, day, shop:shopCode(g(r,"shop")), prog:(mo>=1 && mo<=12 ? `[CTKM T${mo}] ` : "") + prog, inv:String(g(r,"inv")||"").trim(), sku:String(g(r,"sku")||"").trim(),
+        name:String(g(r,"name")||"").trim(), qty, cost:amount, staff:String(g(r,"staff")||"").trim() }); }
+    return out;
+  }
+  // Ghép dòng khai báo vào danh sách dòng bán: có mã đơn trùng file → gắn vào đơn đó; không có → 1 lượt phát riêng (không tính là đơn bán)
+  function giftLines(gifts, lines){
+    const invs = new Set(lines.map(l => l.inv));
+    return gifts.map((x, i) => ({ inv: x.inv && invs.has(x.inv) ? x.inv : `Khai báo #${i+1}`, staffId:"", staff: x.inv && invs.has(x.inv) ? "" : x.staff, day:x.day, shop:x.shop, km:"", kmName:"",
+      sku:x.sku, name:x.name || x.sku, qty:x.qty, price:0, amount:0, decl:{ prog:x.prog, cost:x.cost } }));
+  }
   const PROMO_KEY = d => String(d || "").split("(")[0].trim().toUpperCase();
-  const FAMS = [["sinhnhat","Voucher sinh nhật","Sinh nhật"],["hangthe","Voucher hạng thẻ","Hạng thẻ"],["voucherhd","Voucher theo giá trị hoá đơn","Voucher HĐ"],["coupon","Coupon khách hàng VIP","Coupon VIP"],["combo","Combo 2 sản phẩm","Combo"],["quahd","Quà tặng theo giá trị hoá đơn","Quà HĐ"],["giamgiasp","Giảm giá sản phẩm theo đợt","Giảm giá SP"],["candate","Giảm giá hàng cận date","Cận date"],["doidiem","Đổi điểm tích luỹ","Đổi điểm"],["khac","Chương trình khác","Khác"]];
-  const TYPES = { voucher:"Voucher", giamgia:"Giảm giá", quatang:"Quà tặng", doidiem:"Đổi điểm", combo:"Combo" };
+  const FAMS = [["sinhnhat","Voucher sinh nhật","Sinh nhật"],["hangthe","Voucher hạng thẻ","Hạng thẻ"],["voucherhd","Voucher theo giá trị hoá đơn","Voucher HĐ"],["coupon","Coupon khách hàng VIP","Coupon VIP"],["combo","Combo 2 sản phẩm","Combo"],["quahd","Quà tặng theo giá trị hoá đơn","Quà HĐ"],["giamgiasp","Giảm giá sản phẩm theo đợt","Giảm giá SP"],["candate","Giảm giá hàng cận date","Cận date"],["doidiem","Đổi điểm tích luỹ","Đổi điểm"],["quakb","Quà tặng nhà thuốc khai báo","Quà khai báo"],["khac","Chương trình khác","Khác"]];
+  const TYPES = { voucher:"Voucher", giamgia:"Giảm giá", quatang:"Quà tặng", doidiem:"Đổi điểm", quakb:"Quà khai báo" };
   function promoFamilyOf(type, name){
     const n = lmsNorm(name);
     if (type === "doidiem") return "doidiem";
@@ -138,9 +162,9 @@ var CTKM = (function(){
   function addDays(iso, n){ const [y,m,d] = iso.split("-").map(Number); return new Date(Date.UTC(y, m-1, d+n)).toISOString().slice(0,10); }
   function daysBetween(a, b){ const p = s => { const [y,m,d] = s.split("-").map(Number); return Date.UTC(y, m-1, d); }; return Math.round((p(b)-p(a))/86400000) + 1; }
   function median(a){ if(!a.length) return 0; a = a.slice().sort((x,y)=>x-y); const m = a.length>>1; return a.length%2 ? a[m] : (a[m-1]+a[m])/2; }
-  const kindOf = l => { const id = l.sku.toUpperCase();
+  const kindOf = l => { if(l.decl) return "decl"; const id = l.sku.toUpperCase();
     if(id==="VOUCHER") return "voucher"; if(id==="KM02") return "km02"; if(id==="DDTL") return "ddtl";
-    if(l.amount===0 && l.price===0 && l.qty>0) return "zero"; if(/^combo/i.test(l.name)) return "combo"; return "sale"; };
+    if(l.amount===0 && l.price===0 && l.qty>0) return "zero"; return "sale"; };
 
   // Bước 1: gom đơn + danh sách mã CTKM cần tra tên
   function buildOrders(lines){
@@ -148,6 +172,7 @@ var CTKM = (function(){
     for(const l of lines){ let o = ord[l.inv]; if(!o){ o = ord[l.inv] = { inv:l.inv, s:l.shop, nv:l.staff, nvId:l.staffId, day:l.day, km:"", kmName:"", r:0 }; byH[l.inv] = []; }
       if(!o.km && l.km) o.km = l.km; if(!o.kmName && l.kmName) o.kmName = l.kmName; if(!o.day && l.day) o.day = l.day; if(!o.s && l.shop) o.s = l.shop;
       o.r += l.amount; byH[l.inv].push(l); }
+    Object.values(ord).forEach(o => { o.virt = byH[o.inv].every(l => l.decl); });
     const codes = new Set();
     Object.values(ord).forEach(o => { o.docs = [...new Set(String(o.km).split(/[,;]+/).map(PROMO_KEY).filter(Boolean))];
       if(byH[o.inv].some(l => { const k = kindOf(l); return k==="km02" || k==="zero"; })) o.docs.forEach(d => codes.add(d)); });
@@ -182,6 +207,8 @@ var CTKM = (function(){
           const p = prog("Q|"+doc, "quatang", doc); const b = touch(p, h, o.s); p.qty += q; b.q += q; opAdd(h, p.key, 0, q); p.gnames[l.name] = (p.gnames[l.name] || 0) + q;
           const pr = priceRef[l.sku] || filePrice[l.sku] || 0; if(!pr) p.noPrice++;
           const c = pr*q; p.disc += c; b.c += c; opAdd(h, p.key, c, 0); }
+        else if(k0==="decl"){ const p = prog("K|"+l.decl.prog, "quakb", l.decl.prog); p.decl = true; const b = touch(p, h, o.s); p.qty += q; b.q += q; opAdd(h, p.key, 0, q); p.gnames[nm] = (p.gnames[nm] || 0) + q;
+          const c = l.decl.cost || (priceRef[l.sku] || filePrice[l.sku] || 0)*q; if(!c) p.noPrice++; p.disc += c; b.c += c; opAdd(h, p.key, c, 0); }
         else if(k0==="combo"){ const p = prog("C|"+nm, "combo", nm); const b = touch(p, h, o.s); p.qty += q; p.skuRev += a; b.q += q; p.sku0 = l.sku;
           // Giá mua lẻ (người dùng nhập) − giá combo = tiền giảm của combo
           const rt = Number(comboRetail[l.sku]) || 0; const c = rt > 0 ? Math.max(0, rt*q - a) : 0; p.disc += c; b.c += c; opAdd(h, p.key, c, q); }
@@ -192,7 +219,7 @@ var CTKM = (function(){
     const ddm = x => x ? `${x.slice(8,10)}/${x.slice(5,7)}` : "?";
     const keyLabel = {}; let unnamed = 0;
     Object.values(P).forEach(p => {
-      const isDoc = p.type==="giamgia" || p.type==="quatang";
+      const isDoc = (p.type==="giamgia" || p.type==="quatang") && !p.decl;
       const n = isDoc ? (names[p.name] || (fileName[p.name] ? { promoName:fileName[p.name] } : null)) : null;
       if(isDoc && !(n && n.promoName) && !p.name.startsWith("(")) unnamed++;
       // File không ghi tên chương trình (nhà thuốc ở khu vực khác…) → tự đặt tên theo nội dung trên hoá đơn
@@ -214,7 +241,7 @@ var CTKM = (function(){
         if(n && n.timeStart){ s0 = String(n.timeStart).slice(0,10); e0 = n.timeEnd ? String(n.timeEnd).slice(0,10) : null; }
         else if(dm){ s0 = `${year}-${dm[2].padStart(2,"0")}-${dm[1].padStart(2,"0")}`; e0 = `${year}-${dm[4].padStart(2,"0")}-${dm[3].padStart(2,"0")}`; }
       }
-      keyLabel[p.key] = { gk:p.type+"|"+label, fam:promoFamilyOf(p.type, label), camp, s0, e0, skus:(n && n.skus) || [], orig, named: !isDoc || !!(n && n.promoName) };
+      keyLabel[p.key] = { gk:(p.decl ? "kb" : p.type)+"|"+label, fam:p.decl ? "quakb" : promoFamilyOf(p.type, label), camp, s0, e0, skus:(n && n.skus) || [], orig, named: !isDoc || !!(n && n.promoName) };
     });
     // Doanh thu = TRƯỚC khuyến mại (tiền khách trả + voucher/giảm giá/đổi điểm đã trừ trên hoá đơn)
     Object.entries(OP).forEach(([h, m]) => { const o = ord[h]; let dsc = 0; Object.entries(m).forEach(([pk, v]) => { const t = P[pk] && P[pk].type; if(t==="voucher" || t==="giamgia" || t==="doidiem") dsc += v[0] || 0; }); o.r0 = o.r + dsc; });
@@ -253,15 +280,15 @@ var CTKM = (function(){
       Object.entries(g.byShop).forEach(([s, b]) => { const y = x.byShop[s] || (x.byShop[s] = { hdr:new Set(), c:0, q:0 }); b.hdr.forEach(h => y.hdr.add(h)); y.c += b.c; y.q += b.q; }); });
     const families = FAMS.filter(([k]) => FAM[k]).map(([k, label]) => { const x = FAM[k]; return { key:k, label, progs:x.progs, o:x.hdr.size, q:R(x.qty), c:R(x.cost), sku:R(x.skuRev), r:R(revOf(x.hdr)),
       byShop:Object.fromEntries(Object.entries(x.byShop).map(([s, b]) => [s, { o:b.hdr.size, q:R(b.q), c:R(b.c), r:R(revOf(b.hdr)) }])) }; });
-    const shops = {}; const chain = { rev:0, orders:0, promoOrders:promoH.size, promoRev:0, cost:0, byType:{} };
-    Object.entries(ord).forEach(([h, o]) => { if(!inP(h)) return; const s = shops[o.s] || (shops[o.s] = { rev:0, n:0, pn:0, prev:0, cost:{} }); s.rev += o.r0; s.n++; chain.rev += o.r0; chain.orders++; if(promoH.has(h)){ s.pn++; s.prev += o.r0; chain.promoRev += o.r0; } });
+    const shops = {}; const chain = { rev:0, orders:0, promoOrders:[...promoH].filter(h => !ord[h].virt).length, promoRev:0, cost:0, byType:{} };
+    Object.entries(ord).forEach(([h, o]) => { if(!inP(h) || o.virt) return; const s = shops[o.s] || (shops[o.s] = { rev:0, n:0, pn:0, prev:0, cost:{} }); s.rev += o.r0; s.n++; chain.rev += o.r0; chain.orders++; if(promoH.has(h)){ s.pn++; s.prev += o.r0; chain.promoRev += o.r0; } });
     Object.values(GG).forEach(g => Object.entries(g.byShop).forEach(([s, b]) => { const x = shops[s] || (shops[s] = { rev:0, n:0, pn:0, prev:0, cost:{} }); x.cost[g.fam] = (x.cost[g.fam] || 0) + b.c; }));
     Object.values(shops).forEach(s => { Object.keys(s.cost).forEach(k => { s.cost[k] = R(s.cost[k]); }); s.rev = R(s.rev); s.prev = R(s.prev); });
     const BT = {}; Object.values(GG).forEach(g => { const x = BT[g.type] || (BT[g.type] = { cost:0, progs:0, hdr:new Set(), qty:0, skuRev:0 }); x.cost += g.cost; x.progs++; g.hdr.forEach(h => x.hdr.add(h)); x.qty += g.qty; x.skuRev += g.skuRev; });
     Object.entries(BT).forEach(([t, x]) => { chain.byType[t] = { cost:R(x.cost), progs:x.progs, orders:x.hdr.size, qty:R(x.qty), skuRev:R(x.skuRev), r:R(revOf(x.hdr)) }; chain.cost += x.cost; });
     chain.cost = R(chain.cost); chain.rev = R(chain.rev); chain.promoRev = R(chain.promoRev);
     const STF = {};
-    Object.entries(ord).forEach(([h, o]) => { if(!inP(h)) return; const nv = o.nv; if(!nv) return; const k = (o.s || "") + "|" + nv;
+    Object.entries(ord).forEach(([h, o]) => { if(!inP(h) || o.virt) return; const nv = o.nv; if(!nv) return; const k = (o.s || "") + "|" + nv;
       const x = STF[k] || (STF[k] = { s:o.s || "", nv, id:o.nvId, n:0, rev:0, pn:0, prev:0, c:0 }); x.n++; x.rev += o.r0;
       if(promoH.has(h)){ x.pn++; x.prev += o.r0; Object.values(FH[h] || {}).forEach(c => { x.c += c; }); } });
     const staff = Object.values(STF).map(x => ({ ...x, rev:R(x.rev), prev:R(x.prev), c:R(x.c) })).sort((a, b) => b.pn - a.pn);
@@ -318,7 +345,7 @@ var CTKM = (function(){
       ...(["adjust","review","stop"].includes(code) ? ["Xem lại các chương trình có ô Chi phí / Doanh thu màu đỏ (trên 10%) ở bảng chi tiết bên dưới."] : []) ];
     return out;
   }
-  return { parseAoA, buildOrders, buildModel, report, dailyRevenue, decide, FAMS, TYPES, lmsNorm };
+  return { parseAoA, parseGiftAoA, giftLines, buildOrders, buildModel, report, dailyRevenue, decide, FAMS, TYPES, lmsNorm };
 })();
 if(typeof module!=="undefined") module.exports = CTKM;
 </script>
@@ -345,7 +372,7 @@ const clean = n => String(n||"").replace(/^\[CTKM T\d+[^\]]*\]\s*/,"");
 const today = (() => { const d = new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); })();
 const FAM_LABEL = Object.fromEntries(CTKM.FAMS.map(x => [x[0], x[1]])); const FAM_SHORT = Object.fromEntries(CTKM.FAMS.map(x => [x[0], x[2]]));
 
-const S = { lines:[], files:[], base:null, M:null, names:{}, price:{}, key:null, d:null, famF:"all", type:"all", shopF:"all", open:null, showAll:false, staffAll:false, msg:"", busy:false };
+const S = { lines:[], gifts:[], files:[], base:null, M:null, names:{}, price:{}, key:null, d:null, famF:"all", type:"all", shopF:"all", open:null, showAll:false, staffAll:false, msg:"", busy:false };
 let CR = {}; try{ CR = JSON.parse(localStorage.getItem("ctkmComboRetail") || "{}") || {}; }catch(e){ CR = {}; }
 let LS = {}; try{ LS = JSON.parse(localStorage.getItem("ctkmNames") || "{}") || {}; }catch(e){ LS = {}; }
 function saveLS(){ try{ localStorage.setItem("ctkmNames", JSON.stringify(LS)); }catch(e){} }
@@ -366,15 +393,18 @@ async function addFiles(files){
   const errs = []; const seen = new Set(S.lines.map(l => l.inv));
   for(const f of files){ $("#files").textContent = "Đang đọc " + f.name + "…";
     try{ const wb = await readFile(f); let got = 0, skip = 0, ok = false, noKm = false;
-      for(const name of wb.SheetNames){ const p = CTKM.parseAoA(XLSX.utils.sheet_to_json(wb.Sheets[name], { header:1, raw:true, defval:null })); if(!p) continue; ok = true; if(!p.hasKm) noKm = true;
+      let gGot = 0;
+      for(const name of wb.SheetNames){ const aoa = XLSX.utils.sheet_to_json(wb.Sheets[name], { header:1, raw:true, defval:null }); const p = CTKM.parseAoA(aoa);
+        if(!p){ const gs = CTKM.parseGiftAoA(aoa); if(gs){ ok = true; S.gifts.push(...gs); gGot += gs.length; } continue; } ok = true; if(!p.hasKm) noKm = true;
         const inFile = new Set(); for(const l of p.lines){ if(seen.has(l.inv) && !inFile.has(l.inv)){ skip++; continue; } inFile.add(l.inv); S.lines.push(l); got++; } inFile.forEach(i => seen.add(i)); }
-      if(!ok){ errs.push(`${f.name}: không thấy cột "Mã đơn hàng" và "Mã SP" — chị kiểm tra lại có phải file Danh sách đơn hàng bán không.`); continue; }
+      if(!ok){ errs.push(`${f.name}: không thấy cột "Mã đơn hàng" và "Mã SP" — chị kiểm tra lại có phải file Danh sách đơn hàng bán (hoặc form khai báo quà) không.`); continue; }
+      if(gGot && !got){ S.files.push(`${f.name} (khai báo quà: ${nf(gGot)} dòng)`); continue; }
       if(noKm) errs.push(`${f.name}: file không có cột "Mã KM" nên không nhận ra được chương trình khuyến mại.`);
       S.files.push(`${f.name} (${nf(got)} dòng${skip ? ", bỏ " + nf(skip) + " dòng trùng đơn" : ""})`);
     }catch(e){ errs.push(f.name + ": không đọc được file."); } }
   showFiles(errs);
   if(!S.lines.length) return;
-  S.base = CTKM.buildOrders(S.lines); S.key = null;
+  S.base = CTKM.buildOrders(S.lines.concat(CTKM.giftLines(S.gifts, S.lines))); S.key = null;
   await lookupAndRun();
 }
 function showFiles(errs){ $("#files").innerHTML = (S.files.length ? "<div><b>Đã tải:</b> " + S.files.map(esc).join("; ") + ' <button class="btn btnGhost" id="clear" style="min-height:28px;padding:2px 10px">Xoá hết</button></div>' : "") + (errs||[]).map(e => `<div class="err">${esc(e)}</div>`).join(""); }
@@ -459,7 +489,7 @@ function render(){
   }
   // Theo loại
   h += `<div class="card sec scroll"><b>Theo loại</b><table><tbody><tr>${["Loại","Số chương trình","Số lượng","Số đơn","Chi phí","% trên tổng chi phí","Doanh thu các đơn","Chi phí / Doanh thu"].map((x,i) => `<th class="${i?"":"l"}">${x}</th>`).join("")}</tr>
-    ${Object.keys(CTKM.TYPES).filter(t => bt[t]).map(t => `<tr><td class="l">${CTKM.TYPES[t]}</td><td>${bt[t].progs}</td><td>${nf(bt[t].qty)}</td><td>${nf(bt[t].orders)}</td><td>${(t==="combo" && !bt[t].cost) ? "trong giá" : fm(bt[t].cost)}</td><td>${(t==="combo" && !bt[t].cost) ? "—" : pcs(pc(bt[t].cost, c.cost))}</td><td>${fm(bt[t].r)}</td><td>${(t==="combo" && !bt[t].cost) ? "—" : chip(pc(bt[t].cost, bt[t].r), 5.5, 10)}</td></tr>`).join("")}</tbody></table></div>`;
+    ${Object.keys(CTKM.TYPES).filter(t => bt[t]).map(t => `<tr><td class="l">${CTKM.TYPES[t]}</td><td>${bt[t].progs}</td><td>${nf(bt[t].qty)}</td><td>${nf(bt[t].orders)}</td><td>${(t==="combo" && !bt[t].cost) ? "trong giá" : fm(bt[t].cost)}</td><td>${(t==="combo" && !bt[t].cost) ? "—" : pcs(pc(bt[t].cost, c.cost))}</td><td>${fm(bt[t].r)}</td><td>${t==="quakb" ? "—" : chip(pc(bt[t].cost, bt[t].r), 5.5, 10)}</td></tr>`).join("")}</tbody></table></div>`;
   // Theo nhà thuốc
   const shopFams = d.families.filter(f => f.c > 0); const shopRows = Object.entries(d.shops).filter(([s]) => s).sort((a,b) => a[0].localeCompare(b[0]));
   h += `<div class="card sec scroll"><b>Theo nhà thuốc</b><span class="hint">mỗi ô: tiền khuyến mại · doanh thu các đơn dùng nhóm đó · số đơn · tỷ lệ chi phí/doanh thu. Bấm vào 1 nhà thuốc để chỉ xem nhà thuốc đó</span><table><tbody>
@@ -472,10 +502,10 @@ function render(){
   // Theo nhóm chương trình
   h += `<div class="card sec scroll"><b>Theo nhóm chương trình</b><span class="hint">bấm vào 1 nhóm để xem từng chương trình trong nhóm</span><table><tbody>
     <tr>${["Nhóm chương trình","Số chương trình","Số đơn","Số lượng","Chi phí","% trên tổng chi phí","DT sản phẩm được KM","Doanh thu các đơn","Bình quân 1 đơn","Chi phí / Doanh thu"].map((x,i) => `<th class="${i?"":"l"}">${x}</th>`).join("")}</tr>
-    ${d.families.map(f => { const isO = S.famF===f.key; let row = `<tr class="click ${isO?"sel":""}" data-fam="${f.key}"><td class="l"><b>${esc(f.label)}</b></td><td>${f.progs}</td><td>${nf(f.o)}</td><td>${nf(f.q)}</td><td><b>${f.c ? fm(f.c) : "trong giá"}</b></td><td>${pcs(pc(f.c, c.cost))}</td><td>${f.sku ? fm(f.sku) : "—"}</td><td>${fm(f.r)}</td><td>${fm(f.o ? f.r/f.o : 0)}</td><td>${f.c ? chip(pc(f.c, f.r), 5.5, 10) : "—"}</td></tr>`;
+    ${d.families.map(f => { const isO = S.famF===f.key; let row = `<tr class="click ${isO?"sel":""}" data-fam="${f.key}"><td class="l"><b>${esc(f.label)}</b></td><td>${f.progs}</td><td>${nf(f.o)}</td><td>${nf(f.q)}</td><td><b>${f.c ? fm(f.c) : "trong giá"}</b></td><td>${pcs(pc(f.c, c.cost))}</td><td>${f.sku ? fm(f.sku) : "—"}</td><td>${fm(f.r)}</td><td>${fm(f.o ? f.r/f.o : 0)}</td><td>${f.c && f.key!=="quakb" ? chip(pc(f.c, f.r), 5.5, 10) : "—"}</td></tr>`;
       if(isO) row += `<tr><td colspan="10" class="l" style="background:var(--paper)">${Object.entries(f.byShop).sort((a,b) => b[1].o-a[1].o).map(([s,b]) => `<span class="pill"><b>${esc(sn(s))}</b> · ${b.o} đơn · CP ${fm(b.c)} · DT ${fm(b.r)} · ${chip(pc(b.c, b.r), 5.5, 10)}</span>`).join("")}
         <table style="background:#fff"><tbody><tr>${["Chương trình trong nhóm","Thời gian","Số đơn","Số lượng","Chi phí","Doanh thu các đơn","Chi phí / Doanh thu"].map((x,i) => `<th class="${i<2?"l":""}">${x}</th>`).join("")}</tr>
-        ${d.programs.filter(p => p.family===f.key).map(p => `<tr><td class="l" style="max-width:420px">${esc(clean(p.name))}${p.ids>1 ? ` <span class="sub2">· ${p.ids} mã</span>` : ""}</td><td class="l small">${p.time && p.time[0] ? `${dm(p.time[0])} – ${dm(p.time[1])}` : "thường xuyên"}</td><td>${p.o}</td><td>${nf(p.q)}</td><td><b>${(p.type==="combo" && !p.c) ? "trong giá" : fm(p.c)}</b>${p.noPrice ? ' <span class="sub2" title="Có quà tặng chưa tìm được giá bán, tính 0đ">*</span>' : ""}</td><td>${fm(p.r)}</td><td>${(p.type==="combo" && !p.c) ? "—" : chip(pc(p.c, p.r), 5.5, 10)}</td></tr>`).join("")}</tbody></table></td></tr>`;
+        ${d.programs.filter(p => p.family===f.key).map(p => `<tr><td class="l" style="max-width:420px">${esc(clean(p.name))}${p.ids>1 ? ` <span class="sub2">· ${p.ids} mã</span>` : ""}</td><td class="l small">${p.time && p.time[0] ? `${dm(p.time[0])} – ${dm(p.time[1])}` : "thường xuyên"}</td><td>${p.o}</td><td>${nf(p.q)}</td><td><b>${(p.type==="combo" && !p.c) ? "trong giá" : fm(p.c)}</b>${p.noPrice ? ' <span class="sub2" title="Có quà tặng chưa tìm được giá bán, tính 0đ">*</span>' : ""}</td><td>${fm(p.r)}</td><td>${p.type==="quakb" ? "—" : chip(pc(p.c, p.r), 5.5, 10)}</td></tr>`).join("")}</tbody></table></td></tr>`;
       return row; }).join("")}</tbody></table></div>`;
   // Theo nhân viên
   const st = d.staff.filter(x => S.shopF==="all" || x.s===S.shopF).sort((a,b) => String(a.s).localeCompare(String(b.s)) || b.pn-a.pn || b.c-a.c); const stS = S.staffAll ? st : st.slice(0, 40);
@@ -495,23 +525,45 @@ function render(){
     <table><tbody><tr>${["Chương trình","Loại","Số đơn","Số lượng","Chi phí","DT sản phẩm được KM","Tiền giảm / DT sản phẩm","Doanh thu các đơn","Bình quân 1 đơn","Chi phí / Doanh thu"].map((x,i) => `<th class="${i<2?"l":""}">${x}</th>`).join("")}</tr>
     ${shown.map(p => { const k = p.type+"|"+p.name; const isO = S.open===k;
       let row = `<tr class="click ${isO?"sel":""}" data-prog="${esc(k)}"><td class="l" style="max-width:380px">${esc(clean(p.name))}${!p.named ? ' <span class="sub2" title="File không ghi tên chương trình, app tự đặt tên theo sản phẩm">*</span>' : ""}${p.ids>1 ? ` <span class="sub2">· ${p.ids} mã</span>` : ""}${p.time && p.time[0] ? `<div class="sub2">${dm(p.time[0])} – ${dm(p.time[1])}</div>` : ""}</td>
-        <td class="l">${CTKM.TYPES[p.type]}</td><td>${p.o}</td><td>${nf(p.q)}</td><td><b>${(p.type==="combo" && !p.c) ? "trong giá" : fm(p.c)}</b>${p.noPrice ? ` <span class="sub2" title="Có quà tặng chưa tìm được giá bán, tính 0đ">*</span>` : ""}</td><td>${p.sku ? fm(p.sku) : "—"}</td><td>${p.sku && !(p.type==="combo" && !p.c) ? chip(pc(p.c, p.sku), 10, 20) : "—"}</td><td>${fm(p.r)}</td><td>${fm(p.o ? p.r/p.o : 0)}</td><td>${(p.type==="combo" && !p.c) ? "—" : chip(pc(p.c, p.r), 5.5, 10)}</td></tr>`;
+        <td class="l">${CTKM.TYPES[p.type]}</td><td>${p.o}</td><td>${nf(p.q)}</td><td><b>${(p.type==="combo" && !p.c) ? "trong giá" : fm(p.c)}</b>${p.noPrice ? ` <span class="sub2" title="Có quà tặng chưa tìm được giá bán, tính 0đ">*</span>` : ""}</td><td>${p.sku ? fm(p.sku) : "—"}</td><td>${p.sku && !(p.type==="combo" && !p.c) ? chip(pc(p.c, p.sku), 10, 20) : "—"}</td><td>${fm(p.r)}</td><td>${fm(p.o ? p.r/p.o : 0)}</td><td>${p.type==="quakb" ? "—" : chip(pc(p.c, p.r), 5.5, 10)}</td></tr>`;
       if(isO) row += `<tr><td colspan="10" class="l" style="background:var(--paper)">${Object.entries(p.byShop).sort((a,b) => b[1].o-a[1].o).map(([s,b]) => `<span class="pill"><b>${esc(sn(s))}</b> · ${b.o} đơn · CP ${fm(b.c)} · DT ${fm(b.r)} · ${chip(pc(b.c, b.r), 5.5, 10)}</span>`).join("")}<div class="sub2" style="margin-top:4px;overflow-wrap:anywhere">Mã CTKM: ${esc(p.codes.join(", "))}</div></td></tr>`;
       return row; }).join("")}</tbody></table>
     ${progs.length > 40 ? `<button class="btn btnGhost" id="showAll" style="margin-top:6px">${S.showAll ? "Thu gọn" : `Xem tất cả ${progs.length} chương trình`}</button>` : ""}</div>`;
-  const combos = {}; Object.values(S.M.P).forEach(p => { if(p.type==="combo" && p.sku0 && p.qty) combos[p.sku0] = { name:p.name, price:Math.round(p.skuRev/p.qty), q:p.qty }; });
-  if(Object.keys(combos).length) h += `<div class="card sec"><b style="font-size:13.5px">Giá combo</b> <span class="small muted">nhập tổng giá nếu khách mua lẻ từng món trong combo, app sẽ tính tiền giảm = giá mua lẻ − giá combo. Bỏ trống thì combo ghi "trong giá".</span>
-    <div class="tw"><table><thead><tr><th class="l">Combo</th><th>Đã bán</th><th>Giá combo</th><th>Giá mua lẻ từng món</th><th>Giảm mỗi combo</th></tr></thead><tbody>${Object.entries(combos).map(([k, x]) => { const rt = Number(CR[k]) || 0; return `<tr><td class="l">${esc(x.name)} <span class="sub2">${esc(k)}</span></td><td>${nf(x.q)}</td><td>${nf(x.price)}</td><td><input class="cr" data-sku="${esc(k)}" inputmode="numeric" value="${rt ? nf(rt) : ""}" placeholder="vd 95.000" style="width:110px;text-align:right;padding:5px 8px;border:1px solid var(--line,#ccc);border-radius:8px;font:inherit"></td><td>${rt ? nf(Math.max(0, rt - x.price)) : "—"}</td></tr>`; }).join("")}</tbody></table></div></div>`;
   h += `<div class="card sec small" style="line-height:1.6"><b style="font-size:13.5px">Giải thích</b>
     <div>• <b>Chi phí</b> = tiền khuyến mại đã chi: tiền giảm giá, voucher khách dùng, đổi điểm, và quà tặng tính theo giá bán của món quà.</div>
     <div>• <b>Doanh thu các đơn</b> = tổng tiền các đơn có dùng chương trình, tính theo giá trước khi giảm.</div>
     <div>• <b>Chi phí / Doanh thu</b> = cứ 100đ doanh thu thì tốn bao nhiêu đồng khuyến mại. <span style="color:#16A34A;font-weight:700">Xanh</span>: tốt (từ 5,5% trở xuống) · <span style="color:#D98A1F;font-weight:700">Cam</span>: cần để ý (5,5–10%) · <span style="color:#B0483A;font-weight:700">Đỏ</span>: tốn nhiều (trên 10%). Ở tổng chung và nhà thuốc: xanh đến 2%, cam đến 3%, đỏ trên 3%.</div>
     <div>• <b>Bình quân 1 đơn</b> = doanh thu các đơn chia cho số đơn.</div>
     <div>• <b>Tiền giảm / DT sản phẩm</b> = tiền giảm so với doanh thu của chính sản phẩm được giảm giá.</div>
-    <div>• <b>Combo, "trong giá"</b>: combo bán sẵn đã giảm ngay trong giá bán. Nhập giá mua lẻ ở khung "Giá combo" để app tính ra tiền giảm.</div>
     <div>• Tên có dấu <b>*</b>: file không ghi tên chương trình nên app tự đặt tên theo sản phẩm (quà tặng hoặc giảm giá).</div>
-    <div>• <b>App chỉ thấy khuyến mại có ghi trên đơn bán</b> (dòng voucher, giảm giá, đổi điểm, quà 0đ). Quà phát tay không nhập vào đơn trên POS (ví dụ quà khi mang đơn thuốc đến, quà vòng quay may mắn) sẽ không có trong báo cáo. Muốn tính được, khi tặng quà cần nhập món quà vào đơn với giá 0đ.</div></div>`;
+    <div>• <b>App chỉ thấy khuyến mại có ghi trên đơn bán</b> (dòng voucher, giảm giá, đổi điểm, quà 0đ). Quà phát tay không nhập vào đơn trên POS thì nhà thuốc khai báo bằng "Form khai báo quà" (nút ở trên cùng) và tải lên cùng file bán hàng; quà này nằm ở nhóm "Quà tặng nhà thuốc khai báo".</div></div>`;
   out.innerHTML = h;
+}
+
+/* ---- Form khai báo quà phát tay ---- */
+function giftTemplate(){
+  const H = ["Ngày phát","Mã nhà thuốc","Tên chương trình","Chiến dịch tháng","Mã đơn hàng POS (nếu có)","Mã quà","Tên quà","Số lượng","Giá 1 món","Thành tiền","Người phát","Ghi chú"];
+  const rows = [H, ["23/11/2026","SHOP0073","Mang đơn thuốc nhận quà",11,"","TC12467","Khăn giấy Upharma G90",1,15000,null,"Nguyễn Văn A","Dòng mẫu – xoá đi"],
+    ["23/11/2026","SHOP0073","Vòng quay may mắn",11,"DXB231126/12503","","Lốc 4 sữa Vinamilk 110ml",1,22800,null,"Nguyễn Văn A","Dòng mẫu – xoá đi"]];
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  for(let r = 2; r <= 501; r++) ws["J"+r] = { t:"n", f:`IF(OR(H${r}="",I${r}=""),"",H${r}*I${r})`, z:"#,##0" };
+  ws["!ref"] = "A1:L501"; ws["!cols"] = [12,14,30,10,22,12,36,10,12,13,20,22].map(w => ({ wch:w })); ws["!freeze"] = { xSplit:0, ySplit:1 };
+  const hs = { font:{ bold:true, color:{ rgb:"FFFFFF" } }, fill:{ fgColor:{ rgb:"1F6F4A" } }, alignment:{ wrapText:true, vertical:"center", horizontal:"center" } };
+  H.forEach((_, i) => { const a = XLSX.utils.encode_cell({ r:0, c:i }); ws[a].s = hs; });
+  [1,2].forEach(r => H.forEach((_, i) => { const a = XLSX.utils.encode_cell({ r, c:i }); if(ws[a]) ws[a].s = { font:{ italic:true, color:{ rgb:"8A8A8A" } } }; }));
+  const g = XLSX.utils.aoa_to_sheet([["FORM KHAI BÁO QUÀ TẶNG ĐÃ PHÁT"],[""],
+    ["Dùng cho quà phát tay không nhập vào đơn trên POS (quà khi mang đơn thuốc đến, quà vòng quay may mắn…)."],
+    ["1. Mỗi lần phát quà ghi 1 dòng ở sheet \"Khai báo quà\". Có thể ghi gộp: 1 dòng = 1 loại quà trong 1 ngày, số lượng = tổng đã phát."],
+    ["2. Mã nhà thuốc: ghi như trên POS, ví dụ SHOP0073 (ghi NT073 hoặc 73 cũng được)."],
+    ["3. Tên chương trình: ghi giống nhau cho cùng một chương trình, ví dụ \"Mang đơn thuốc nhận quà\", \"Vòng quay may mắn\"."],
+    ["4. Chiến dịch tháng: ghi số tháng của chiến dịch (ví dụ 11) để quà được tính vào chiến dịch đó. Bỏ trống nếu là chương trình thường xuyên."],
+    ["5. Mã đơn hàng POS: nếu quà phát kèm 1 đơn bán thì ghi mã đơn (ví dụ DXB231126/12503) để app tính doanh thu đơn đó. Không có thì bỏ trống."],
+    ["6. Giá 1 món: giá hạch toán của quà. Thành tiền tự tính."],
+    ["7. Xoá 2 dòng mẫu (chữ xám) trước khi gửi. Ngày ghi dạng ngày/tháng/năm."],
+    ["8. Vào app Đánh giá CTKM, chọn file bán hàng cùng form này để xem báo cáo có tiền quà."]]);
+  g["!cols"] = [{ wch:120 }]; g["A1"].s = { font:{ bold:true, sz:14 } };
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Khai báo quà"); XLSX.utils.book_append_sheet(wb, g, "Hướng dẫn");
+  XLSX.writeFile(wb, "Form-khai-bao-qua-da-phat.xlsx");
 }
 
 /* ---- Excel: 7 sheet như "Tải Excel báo cáo chi phí" của app (bỏ "(đ)", bỏ dòng Kỳ có số liệu / Cách tính, % bằng công thức) ---- */
@@ -578,6 +630,7 @@ document.addEventListener("click", e => {
   if(t.id==="unfam"){ S.famF = "all"; render(); return; }
   if(t.id==="showAll"){ S.showAll = !S.showAll; render(); return; }
   if(t.id==="staffAll"){ S.staffAll = !S.staffAll; render(); return; }
+  if(t.id==="giftTpl"){ try{ giftTemplate(); }catch(err){ alert("Không tạo được form: " + (err.message || err)); } return; }
   if(t.id==="xl"){ try{ exportExcel(); }catch(err){ alert("Không tạo được file Excel: " + (err.message || err)); } return; }
   if(t.id==="clear"){ location.reload(); return; }
 });
