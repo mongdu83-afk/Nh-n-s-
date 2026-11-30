@@ -25,7 +25,7 @@
   body{ margin:0; background:var(--paper); color:var(--ink); font:14px/1.5 "Be Vietnam Pro",system-ui,sans-serif; }
   header{ background:var(--pine); color:#fff; padding:14px max(4vw,16px); display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
   header .brand{ font:700 20px "Fraunces",serif; } header .sub{ font-size:12px; opacity:.9; }
-  header .who{ margin-left:auto; font-size:12.5px; text-align:right; }
+  
   main{ padding:18px max(4vw,16px) 40px; max-width:1360px; margin:0 auto; }
   h1{ font:700 clamp(26px,3.4vw,36px)/1.1 "Fraunces",serif; margin:0 0 6px; }
   .card{ background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; }
@@ -59,18 +59,16 @@
   .sec > b{ font-size:15px; } .hint{ font-size:11.5px; color:var(--inkSoft); margin-left:6px; }
   ul.ev{ margin:2px 0 6px; padding-left:18px; font-size:12.5px; }
   select,input[type=email],input[type=password]{ font:14px "Be Vietnam Pro",sans-serif; padding:6px 8px; border:1px solid var(--line); border-radius:8px; background:#fff; }
-  .login{ display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
-  .login input{ width:170px; }
   .progress{ font-size:12.5px; margin-top:8px; }
   .empty{ display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; margin-top:14px; }
   .empty ol{ margin:6px 0 0; padding-left:20px; } .empty li{ margin-bottom:4px; }
-  @media(max-width:640px){ header .who{ margin-left:0; text-align:left; } .login{ justify-content:flex-start; } .metric .value{ font-size:22px; } }
+  @media(max-width:640px){ .metric .value{ font-size:22px; } }
 </style>
 </head>
 <body>
 <header>
   <div><div class="brand">Upharma</div><div class="sub">ĐÁNH GIÁ HIỆU QUẢ KHUYẾN MẠI</div></div>
-  <div class="who" id="who">Đang kiểm tra đăng nhập…</div>
+  
 </header>
 <main>
   <h1>Đánh giá CTKM từ file bán hàng</h1>
@@ -83,7 +81,7 @@
   </div>
   <div id="out">
     <div class="empty">
-      <div class="card"><b>Cách dùng</b><ol><li>Trên POS, xuất "Danh sách đơn hàng bán" cho khoảng ngày cần xem.</li><li>Bấm "Chọn file bán hàng". App tự tra tên chương trình (cần đăng nhập tài khoản app nhân sự ở góc trên).</li><li>Chọn đợt chiến dịch, xem kết quả, bấm "Tải Excel báo cáo chi phí".</li></ol></div>
+      <div class="card"><b>Cách dùng</b><ol><li>Trên POS, xuất "Danh sách đơn hàng bán" cho khoảng ngày cần xem.</li><li>Bấm "Chọn file bán hàng". App tự nhận ra tên chương trình, không cần đăng nhập.</li><li>Chọn đợt chiến dịch, xem kết quả, bấm "Tải Excel báo cáo chi phí".</li></ol></div>
       <div class="card"><b>Báo cáo gồm</b><ol><li>Tổng chi phí KM, chi phí / doanh thu, đơn có KM, TB bill có KM / không KM</li><li>Đánh giá đợt và gợi ý: Tiếp tục / Điều chỉnh / Dừng</li><li>Theo loại, theo nhà thuốc, theo nhóm chương trình, theo nhân viên</li><li>Chi tiết từng chương trình và từng nhà thuốc</li></ol></div>
     </div>
   </div>
@@ -345,16 +343,14 @@ const S = { lines:[], files:[], base:null, M:null, names:{}, price:{}, key:null,
 let LS = {}; try{ LS = JSON.parse(localStorage.getItem("ctkmNames") || "{}") || {}; }catch(e){ LS = {}; }
 function saveLS(){ try{ localStorage.setItem("ctkmNames", JSON.stringify(LS)); }catch(e){} }
 
-/* ---- đăng nhập (dùng chung phiên với app nhân sự cùng trang web) ---- */
-let isAdmin = false;
-function renderWho(user){
-  const w = $("#who");
-  if(!auth){ w.innerHTML = '<span>Không kết nối được máy chủ — app vẫn chạy nhưng không tra được tên CTKM.</span>'; return; }
-  if(user){ w.innerHTML = `<div>${esc(user.email||"")}${isAdmin ? " · quản lý" : ""}</div><button class="btn btnGhost" id="logout" style="color:#fff;border-color:#ffffff80;min-height:30px;padding:3px 10px;margin-top:4px">Đăng xuất</button>`; return; }
-  w.innerHTML = `<form class="login" id="loginF"><input type="email" id="em" placeholder="Email app nhân sự" autocomplete="username" required><input type="password" id="pw" placeholder="Mật khẩu" autocomplete="current-password" required><button class="btn" type="submit">Đăng nhập</button></form><div class="small" id="loginMsg" style="margin-top:3px">Đăng nhập để app tra được tên chương trình khuyến mại.</div>`;
-}
-if(auth) auth.onAuthStateChanged(async u => { isAdmin = false; if(u){ try{ const t = await u.getIdTokenResult(); isAdmin = t.claims && t.claims.admin === true; }catch(e){} } renderWho(u); if(u && S.base) await lookupAndRun(); });
-else renderWho(null);
+/* ---- 30/11/2026 (Phương): KHÔNG cần đăng nhập. Tên chương trình lấy từ ctkm-names.json (bản chép từ promoDocNames);
+   nếu trình duyệt đang đăng nhập sẵn app nhân sự (cùng trang web) thì tra thêm mã mới / giá quà tặng một cách tự động. ---- */
+let isAdmin = false, sessionUser = null;
+if(auth) auth.onAuthStateChanged(async u => { sessionUser = u || null; isAdmin = false; if(u){ try{ const t = await u.getIdTokenResult(); isAdmin = t.claims && t.claims.admin === true; }catch(e){} } });
+let namesFile = null;
+async function loadNamesFile(){ if(namesFile) return namesFile; try{ const r = await fetch("ctkm-names.json", { cache:"no-cache" }); namesFile = r.ok ? await r.json() : {}; }catch(e){ namesFile = {}; } return namesFile; }
+// chờ Firebase báo trạng thái phiên (tối đa 3 giây)
+function waitAuth(){ return new Promise(res => { if(!auth) return res(null); let done = false; const t = setTimeout(() => { if(!done){ done = true; res(auth.currentUser); } }, 3000); const un = auth.onAuthStateChanged(u => { if(done) return; done = true; clearTimeout(t); un(); res(u); }); }); }
 
 /* ---- đọc file ---- */
 function readFile(f){ return new Promise((ok, no) => { const r = new FileReader(); r.onload = () => { try{ ok(XLSX.read(new Uint8Array(r.result), { type:"array", cellDates:true })); }catch(e){ no(e); } }; r.onerror = () => no(r.error); r.readAsArrayBuffer(f); }); }
@@ -380,7 +376,9 @@ function showFiles(errs){ $("#files").innerHTML = (S.files.length ? "<div><b>Đ�
 async function lookupAndRun(){
   const base = S.base; const codes = base.codes;
   codes.forEach(c => { if(LS[c] && !S.names[c]) S.names[c] = LS[c]; });
-  const user = auth && auth.currentUser;
+  const nf0 = await loadNamesFile(); codes.forEach(c => { const x = nf0[c]; if(x && !S.names[c]) S.names[c] = { promoName:x[0], timeStart:x[1], timeEnd:x[2], skus:x[3] || [] }; });
+  const user = codes.some(c => !S.names[c]) || base.giftSkus.length ? await waitAuth() : null;
+  if(user){ try{ const t = await user.getIdTokenResult(); isAdmin = t.claims && t.claims.admin === true; }catch(e){} }
   if(user && db){
     try{
       let need = codes.filter(c => !S.names[c]);
@@ -405,12 +403,12 @@ async function lookupAndRun(){
       const gs = base.giftSkus.filter(s => S.price[s]==null);
       for(let i = 0; i < gs.length; i += 30){ const snap = await db.collection("inventoryMetrics").where("productId", "in", gs.slice(i, i+30)).get();
         snap.forEach(doc => { const x = doc.data(); if(Number(x.price) > 0) S.price[x.productId] = Math.max(S.price[x.productId] || 0, Number(x.price)); }); }
-    }catch(e){ console.error(e); S.msg = "Không tra được hết tên CTKM: " + (e.message || e); }
+    }catch(e){ console.error(e);  }
   }
   S.M = CTKM.buildModel(base, S.names, S.price, today);
   const camps = Object.values(S.M.CAMPS);
   if(!S.key || !S.M.CAMPS[S.key]){ const c = camps.filter(x => x.kind==="campaign").sort((a,b) => (b.from||"").localeCompare(a.from||"") || b.key.localeCompare(a.key)); S.key = c.length ? c[0].key : "__all"; }
-  S.msg = S.M.unnamed ? `Còn ${S.M.unnamed} mã CTKM chưa có tên${user ? (isAdmin ? " (POS không trả về tên)" : " — tài khoản quản lý mới tra được trên POS") : " — chị đăng nhập ở góc trên để app tra tên"}; các mã này hiện theo mã số và xếp vào nhóm "Chương trình khác".` : "";
+  S.msg = S.M.unnamed ? `Còn ${S.M.unnamed} mã CTKM chưa có tên (chương trình mới chưa có trong danh sách tên) — các mã này hiện theo mã số và xếp vào nhóm "Chương trình khác".` : "";
   compute();
 }
 function compute(){ S.d = CTKM.report(S.M, S.key); render(); }
@@ -564,14 +562,11 @@ document.addEventListener("click", e => {
   if(t.id==="staffAll"){ S.staffAll = !S.staffAll; render(); return; }
   if(t.id==="xl"){ try{ exportExcel(); }catch(err){ alert("Không tạo được file Excel: " + (err.message || err)); } return; }
   if(t.id==="clear"){ location.reload(); return; }
-  if(t.id==="logout" && auth){ auth.signOut(); return; }
 });
 document.addEventListener("change", e => { const t = e.target;
   if(t.id==="f1"){ addFiles([...t.files]); t.value = ""; }
   else if(t.id==="type"){ S.type = t.value; render(); }
   else if(t.id==="shopF"){ S.shopF = t.value; render(); } });
-document.addEventListener("submit", async e => { if(e.target.id!=="loginF") return; e.preventDefault(); const m = $("#loginMsg");
-  try{ m.textContent = "Đang đăng nhập…"; await auth.signInWithEmailAndPassword($("#em").value.trim(), $("#pw").value); }catch(err){ m.textContent = "Đăng nhập không được: " + (err.code==="auth/invalid-credential" ? "sai email hoặc mật khẩu" : (err.message || err)); } });
 const dz = $("#drop"); dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("over"); }); dz.addEventListener("dragleave", () => dz.classList.remove("over"));
 dz.addEventListener("drop", e => { e.preventDefault(); dz.classList.remove("over"); addFiles([...e.dataTransfer.files]); });
 })();
