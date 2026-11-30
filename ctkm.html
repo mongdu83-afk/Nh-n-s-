@@ -314,6 +314,12 @@ var CTKM = (function(){
   }
   // Đơn bỏ lỡ KM (giống app nhân sự): "sát ngưỡng" = thiếu ≤ 20% là đạt mức; "không áp" = đủ mức nhưng không áp hoặc áp mức thấp hơn.
   // Bỏ qua voucher "trừ vào lần sau" (khách phải có voucher từ trước nên không biết đơn nào đủ điều kiện).
+  // Hàng không tính vào giá trị hoá đơn của voucher/quà theo HĐ (hàng thường): thuốc tiêm, tiểu đường, huyết áp – tim mạch, hàng quảng cáo
+  // Thái Minh, Nhất Nhất, Forbic, Eco, Cerebrolysin, Ketosteril. Danh sách mã: ctkm-exclude.json; mã mới chưa có thì nhận theo tên.
+  let EXCL = {};
+  function setExclude(m){ EXCL = m || {}; }
+  const EXCL_NAME = /\binj\b|tiêm|truyền|thái minh|nhất nhất|nhat nhat|forbic|ecosip|eco ?therapy|cerebrolysin|ketosteril/i;
+  const isExcl = l => EXCL[l.sku]!=null || EXCL_NAME.test(l.name || "");
   const FAM_SHORT = { voucherhd:"Voucher theo HĐ", quahd:"Quà tặng theo HĐ" };
   function nearOf(M, C, GG, inP, staff, shops){
     const { ord, byH } = M; const TI = {};
@@ -329,7 +335,8 @@ var CTKM = (function(){
     const RU = {}; const ST = {};
     Object.entries(ord).forEach(([h, o]) => { if(!inP(h) || o.virt) return; const miss = [];
       [...new Set(tiers.map(t => t.grp))].forEach(grp => { const ts = tiers.filter(t => t.grp===grp && o.day >= t.from && o.day <= t.to).sort((a, b) => a.T - b.T); if(!ts.length) return;
-        const base = ts[0].base==="hs1" && hasCoef ? byH[h].reduce((a, l) => a + (l.coef >= 1 && l.amount > 0 && !l.decl ? l.amount : 0), 0) : (o.r0 || 0);
+        const base = ts[0].base==="hs1" && hasCoef ? byH[h].reduce((a, l) => a + (l.coef >= 1 && l.amount > 0 && !l.decl ? l.amount : 0), 0)
+          : byH[h].reduce((a, l) => a + (l.amount > 0 && !l.decl && !isExcl(l) ? l.amount : 0), 0);
         const used = Math.max(0, ...ts.filter(t => t.hdr.has(h)).map(t => t.T));
         const elig = ts.filter(t => t.T <= base && t.T > used).pop();
         if(elig) miss.push({ kind:"skip", t:elig, base, msg:`Đủ ${lbl(elig)} nhưng ${used ? "chỉ áp mức " + fmK(used) : "không áp"}${elig.base==="hs1" ? ` (tiền hàng hệ số ${fmK(base)})` : ""}` });
@@ -399,7 +406,7 @@ var CTKM = (function(){
       ...(["adjust","review","stop"].includes(code) ? ["Xem lại các chương trình có ô Chi phí / Doanh thu màu đỏ (trên 10%) ở bảng chi tiết bên dưới."] : []) ];
     return out;
   }
-  return { parseAoA, parseGiftAoA, giftLines, buildOrders, buildModel, report, dailyRevenue, decide, FAMS, TYPES, lmsNorm };
+  return { parseAoA, parseGiftAoA, giftLines, setExclude, buildOrders, buildModel, report, dailyRevenue, decide, FAMS, TYPES, lmsNorm };
 })();
 if(typeof module!=="undefined") module.exports = CTKM;
 </script>
@@ -467,6 +474,7 @@ function showFiles(errs){ $("#files").innerHTML = (S.files.length ? "<div><b>Đ�
 async function lookupAndRun(){
   const base = S.base; const codes = base.codes;
   codes.forEach(c => { if(LS[c] && !S.names[c]) S.names[c] = LS[c]; });
+  try{ const r = await fetch("ctkm-exclude.json", { cache:"no-cache" }); if(r.ok){ const j = await r.json(); CTKM.setExclude(j.map || {}); } }catch(e){}
   const nf0 = await loadNamesFile(); codes.forEach(c => { const x = nf0[c]; if(x && !S.names[c]) S.names[c] = { promoName:x[0], timeStart:x[1], timeEnd:x[2], skus:x[3] || [] }; });
   const user = codes.some(c => !S.names[c]) || base.giftSkus.length ? await waitAuth() : null;
   if(user){ try{ const t = await user.getIdTokenResult(); isAdmin = t.claims && t.claims.admin === true; }catch(e){} }
@@ -610,7 +618,7 @@ function render(){
     <div>• <b>Bình quân 1 đơn</b> = doanh thu các đơn chia cho số đơn.</div>
     <div>• <b>Tiền giảm / DT sản phẩm</b> = tiền giảm so với doanh thu của chính sản phẩm được giảm giá.</div>
     <div>• <b>Voucher hạng thẻ và đổi điểm tích luỹ</b> không tính vào chi phí khuyến mại nên không có trong báo cáo.</div>
-    <div>• <b>Đơn bỏ lỡ khuyến mại</b>: <b>sát ngưỡng</b> = khách chỉ thiếu ≤ 20% là đạt mức voucher/quà theo giá trị hoá đơn (ví dụ thiếu dưới 40k với mức 199k); <b>đủ điều kiện nhưng không áp</b> = đơn đủ mức mà không được áp, hoặc chỉ áp mức thấp hơn. Mức "hàng hệ số 1" chỉ tính tiền hàng có hệ số (1 và 1,5) theo cột "Hệ số" trong file, tức danh sách hàng hệ số của công ty. Voucher "trừ vào lần sau" không xét vì khách phải có voucher từ trước. Nhân viên từ 5 đơn bỏ lỡ trở lên được đánh dấu ⚠.</div>
+    <div>• <b>Đơn bỏ lỡ khuyến mại</b>: <b>sát ngưỡng</b> = khách chỉ thiếu ≤ 20% là đạt mức voucher/quà theo giá trị hoá đơn (ví dụ thiếu dưới 40k với mức 199k); <b>đủ điều kiện nhưng không áp</b> = đơn đủ mức mà không được áp, hoặc chỉ áp mức thấp hơn. Mức "hàng hệ số 1" chỉ tính tiền hàng có hệ số (1 và 1,5) theo cột "Hệ số" trên POS. Các mức theo hoá đơn thường không tính thuốc tiêm, thuốc tiểu đường, huyết áp – tim mạch và hàng quảng cáo (Thái Minh, Nhất Nhất, Forbic, Eco, Cerebrolysin, Ketosteril). Voucher "trừ vào lần sau" không xét vì khách phải có voucher từ trước. Nhân viên từ 5 đơn bỏ lỡ trở lên được đánh dấu ⚠.</div>
     <div>• Tên có dấu <b>*</b>: file không ghi tên chương trình nên app tự đặt tên theo sản phẩm (quà tặng hoặc giảm giá).</div>
     <div>• <b>App chỉ thấy khuyến mại có ghi trên đơn bán</b> (dòng voucher, giảm giá, quà 0đ). Quà phát tay không nhập vào đơn trên POS thì nhà thuốc khai báo bằng "Form khai báo quà" (nút ở trên cùng) và tải lên cùng file bán hàng; quà này nằm ở nhóm "Quà tặng nhà thuốc khai báo". Muốn tính chi phí / doanh thu của quà thì mỗi dòng cần ghi mã đơn hàng POS.</div></div>`;
   out.innerHTML = h;
