@@ -306,11 +306,11 @@ var CTKM = (function(){
   // Đơn sát ngưỡng (giống "Đơn bỏ lỡ KM – sát ngưỡng" trên app nhân sự): đơn chỉ thiếu ≤ 20% là đạt mức voucher/quà theo giá trị hoá đơn
   const NEAR_PCT = 0.2;
   function tierOf(name){
-    const n = lmsNorm(name); const all = [...n.matchAll(/tu\s*(\d+(?:[.,]\d+)?)\s*(k|nghin|tr|trieu|d|dong)?\b/g)]; if(!all.length) return null;
-    const m = all[all.length-1]; let v = parseFloat(m[1].replace(",", ".")); const u = m[2] || "";
+    const n = lmsNorm(name); const all = [...n.matchAll(/\b(?:tu|hd|hoa don|don hang|don|tren|toi thieu)\s*(\d+(?:\s\d{3})*)\s*(k|nghin|tr|trieu|d|dong)?\b/g)]; if(!all.length) return null;
+    const m = all[all.length-1]; let v = parseFloat(m[1].replace(/\s/g, "")); const u = m[2] || "";
     if(u==="k" || u==="nghin") v *= 1e3; else if(u==="tr" || u==="trieu") v *= 1e6; else if(v < 10000) v *= 1e3;
     if(!(v >= 20000 && v <= 50e6)) return null;
-    return { T:Math.round(v), base: /he so\s*1\b/.test(n) ? "hs1" : "all" };
+    return { T:Math.round(v), base: /he so\s*1\b|\bhs\s*1\b/.test(n) ? "hs1" : "all" };
   }
   // Đơn bỏ lỡ KM (giống app nhân sự): "sát ngưỡng" = thiếu ≤ 20% là đạt mức; "không áp" = đủ mức nhưng không áp hoặc áp mức thấp hơn.
   // Bỏ qua voucher "trừ vào lần sau" (khách phải có voucher từ trước nên không biết đơn nào đủ điều kiện).
@@ -326,15 +326,15 @@ var CTKM = (function(){
     Object.values(GG).forEach(g => { if(!(g.fam==="voucherhd" || g.fam==="quahd")) return; if(/lan sau/.test(lmsNorm(g.name))) return; const t = tierOf(g.name); if(!t) return;
       const ds = [...g.hdr].map(h => ord[h].day).filter(Boolean).sort(); if(!ds.length) return;
       const grp = g.fam + "|" + t.base; const k = grp + "|" + t.T;
-      const x = TI[k] || (TI[k] = { grp, fam:g.fam, base:t.base, T:t.T, names:[], hdr:new Set(), from:ds[0], to:ds[ds.length-1] });
-      x.names.push(g.name); g.hdr.forEach(h => x.hdr.add(h)); if(ds[0] < x.from) x.from = ds[0]; if(ds[ds.length-1] > x.to) x.to = ds[ds.length-1]; });
+      const x = TI[k] || (TI[k] = { grp, fam:g.fam, base:t.base, T:t.T, names:[], hdr:new Set(), shops:new Set(), from:ds[0], to:ds[ds.length-1] });
+      x.names.push(g.name); g.hdr.forEach(h => { x.hdr.add(h); x.shops.add(ord[h].s); }); if(ds[0] < x.from) x.from = ds[0]; if(ds[ds.length-1] > x.to) x.to = ds[ds.length-1]; });
     const tiers = Object.values(TI);
     const out = { n:0, gap:0, rules:[], byShop:{}, byStaff:{}, rows:[], kinds:{ near:0, skip:0 } }; if(!tiers.length) return out;
     const hasCoef = Object.values(byH).some(ls => ls.some(l => l.coef!=null));
     const lbl = t => `${FAM_SHORT[t.fam]}${t.base==="hs1" ? " (hàng hệ số 1)" : ""} ≥ ${fmK(t.T)}`;
     const RU = {}; const ST = {};
     Object.entries(ord).forEach(([h, o]) => { if(!inP(h) || o.virt) return; const miss = [];
-      [...new Set(tiers.map(t => t.grp))].forEach(grp => { const ts = tiers.filter(t => t.grp===grp && o.day >= t.from && o.day <= t.to).sort((a, b) => a.T - b.T); if(!ts.length) return;
+      [...new Set(tiers.map(t => t.grp))].forEach(grp => { const ts = tiers.filter(t => t.grp===grp && t.shops.has(o.s) && o.day >= t.from && o.day <= t.to).sort((a, b) => a.T - b.T); if(!ts.length) return;
         const base = ts[0].base==="hs1" && hasCoef ? byH[h].reduce((a, l) => a + (l.coef >= 1 && l.amount > 0 && !l.decl ? l.amount : 0), 0)
           : byH[h].reduce((a, l) => a + (l.amount > 0 && !l.decl && !isExcl(l) ? l.amount : 0), 0);
         const used = Math.max(0, ...ts.filter(t => t.hdr.has(h)).map(t => t.T));
