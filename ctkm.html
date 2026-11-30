@@ -329,12 +329,12 @@ var CTKM = (function(){
     const RU = {}; const ST = {};
     Object.entries(ord).forEach(([h, o]) => { if(!inP(h) || o.virt) return; const miss = [];
       [...new Set(tiers.map(t => t.grp))].forEach(grp => { const ts = tiers.filter(t => t.grp===grp && o.day >= t.from && o.day <= t.to).sort((a, b) => a.T - b.T); if(!ts.length) return;
-        const base = ts[0].base==="hs1" && hasCoef ? byH[h].reduce((a, l) => a + (l.coef===1 && l.amount > 0 && !l.decl ? l.amount : 0), 0) : (o.r0 || 0);
+        const base = ts[0].base==="hs1" && hasCoef ? byH[h].reduce((a, l) => a + (l.coef >= 1 && l.amount > 0 && !l.decl ? l.amount : 0), 0) : (o.r0 || 0);
         const used = Math.max(0, ...ts.filter(t => t.hdr.has(h)).map(t => t.T));
         const elig = ts.filter(t => t.T <= base && t.T > used).pop();
-        if(elig) miss.push({ kind:"skip", t:elig, base, msg:`Đủ ${lbl(elig)} nhưng ${used ? "chỉ áp mức " + fmK(used) : "không áp"}` });
+        if(elig) miss.push({ kind:"skip", t:elig, base, msg:`Đủ ${lbl(elig)} nhưng ${used ? "chỉ áp mức " + fmK(used) : "không áp"}${elig.base==="hs1" ? ` (tiền hàng hệ số ${fmK(base)})` : ""}` });
         const nx = ts.find(t => t.T > base && t.T > used && base >= t.T*(1-NEAR_PCT));
-        if(nx) miss.push({ kind:"near", t:nx, base, gap:nx.T - base, msg:`Thiếu ${fmK(nx.T - base)} để đạt ${lbl(nx)}` }); });
+        if(nx) miss.push({ kind:"near", t:nx, base, gap:nx.T - base, msg:`Thiếu ${fmK(nx.T - base)} để đạt ${lbl(nx)}${nx.base==="hs1" ? ` (tiền hàng hệ số ${fmK(base)})` : ""}` }); });
       if(!miss.length) return;
       const sk = (o.s || "") + "|" + (o.nv || ""); const st = ST[sk] || (ST[sk] = { s:o.s || "", nv:o.nv || "", inv:new Set(), near:0, skip:0 }); st.inv.add(h);
       miss.forEach(m => { out.kinds[m.kind]++; st[m.kind]++;
@@ -572,7 +572,7 @@ function render(){
     const nOf = x => { const y = d.staff.find(z => z.s===x.s && z.nv===x.nv); return y ? y.n : 0; };
     const lim = S.missAll ? rows.length : Math.min(rows.length, 100);
     h += `<div class="card sec scroll" style="border-left:4px solid #D98A1F"><b>⚠ Đơn bỏ lỡ khuyến mại</b>
-    <div class="small" style="margin:4px 0 8px">Đơn có thể tư vấn thêm để khách được hưởng khuyến mại nhưng nhân viên chưa làm: <b>sát ngưỡng</b> (khách chỉ thiếu ≤ 20% là đạt mức voucher/quà theo hoá đơn), <b>đủ điều kiện nhưng không áp</b> (đủ mức mà không áp, hoặc áp mức thấp hơn). Mức "hàng hệ số 1" chỉ tính tiền hàng hệ số 1 trong đơn.</div>
+    <div class="small" style="margin:4px 0 8px">Đơn có thể tư vấn thêm để khách được hưởng khuyến mại nhưng nhân viên chưa làm: <b>sát ngưỡng</b> (khách chỉ thiếu ≤ 20% là đạt mức voucher/quà theo hoá đơn), <b>đủ điều kiện nhưng không áp</b> (đủ mức mà không áp, hoặc áp mức thấp hơn). Mức "hàng hệ số 1" chỉ tính tiền hàng có hệ số (1 và 1,5) theo cột "Hệ số" trong file, tức danh sách hàng hệ số của công ty.</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${["all","near","skip"].map(k => `<button class="btn ${S.missK===k ? "btnPrimary" : "btnGhost"}" data-missk="${k}" style="min-height:30px;padding:3px 12px">${KL[k]} (${nf(cnt[k])})</button>`).join("")}</div>
     <table><tbody><tr><th class="l">Nhân viên</th><th class="l">Nhà thuốc</th><th>Đơn bỏ lỡ</th><th>/ tổng đơn</th><th>Sát ngưỡng</th><th>Không áp</th></tr>
     ${sm.slice(0, S.missStaffAll ? sm.length : 15).map(x => `<tr><td class="l"><b>${esc(x.nv || "(không rõ)")}</b></td><td class="l">${esc(sn(x.s))}</td><td><b style="color:#B0483A">${nf(x.miss)}</b></td><td>${nOf(x) ? `${nf(nOf(x))} (${pcs(pc(x.miss, nOf(x)))})` : "—"}</td><td>${nf(x.near)}</td><td>${nf(x.skip)}</td></tr>`).join("")}</tbody></table>
@@ -610,7 +610,7 @@ function render(){
     <div>• <b>Bình quân 1 đơn</b> = doanh thu các đơn chia cho số đơn.</div>
     <div>• <b>Tiền giảm / DT sản phẩm</b> = tiền giảm so với doanh thu của chính sản phẩm được giảm giá.</div>
     <div>• <b>Voucher hạng thẻ và đổi điểm tích luỹ</b> không tính vào chi phí khuyến mại nên không có trong báo cáo.</div>
-    <div>• <b>Đơn bỏ lỡ khuyến mại</b>: <b>sát ngưỡng</b> = khách chỉ thiếu ≤ 20% là đạt mức voucher/quà theo giá trị hoá đơn (ví dụ thiếu dưới 40k với mức 199k); <b>đủ điều kiện nhưng không áp</b> = đơn đủ mức mà không được áp, hoặc chỉ áp mức thấp hơn. Mức "hàng hệ số 1" chỉ tính tiền hàng hệ số 1 trong đơn. Voucher "trừ vào lần sau" không xét vì khách phải có voucher từ trước. Nhân viên từ 5 đơn bỏ lỡ trở lên được đánh dấu ⚠.</div>
+    <div>• <b>Đơn bỏ lỡ khuyến mại</b>: <b>sát ngưỡng</b> = khách chỉ thiếu ≤ 20% là đạt mức voucher/quà theo giá trị hoá đơn (ví dụ thiếu dưới 40k với mức 199k); <b>đủ điều kiện nhưng không áp</b> = đơn đủ mức mà không được áp, hoặc chỉ áp mức thấp hơn. Mức "hàng hệ số 1" chỉ tính tiền hàng có hệ số (1 và 1,5) theo cột "Hệ số" trong file, tức danh sách hàng hệ số của công ty. Voucher "trừ vào lần sau" không xét vì khách phải có voucher từ trước. Nhân viên từ 5 đơn bỏ lỡ trở lên được đánh dấu ⚠.</div>
     <div>• Tên có dấu <b>*</b>: file không ghi tên chương trình nên app tự đặt tên theo sản phẩm (quà tặng hoặc giảm giá).</div>
     <div>• <b>App chỉ thấy khuyến mại có ghi trên đơn bán</b> (dòng voucher, giảm giá, quà 0đ). Quà phát tay không nhập vào đơn trên POS thì nhà thuốc khai báo bằng "Form khai báo quà" (nút ở trên cùng) và tải lên cùng file bán hàng; quà này nằm ở nhóm "Quà tặng nhà thuốc khai báo". Muốn tính chi phí / doanh thu của quà thì mỗi dòng cần ghi mã đơn hàng POS.</div></div>`;
   out.innerHTML = h;
