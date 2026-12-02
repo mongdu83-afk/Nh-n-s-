@@ -256,7 +256,7 @@ function renderDo(){
   let list = DE_ROWS.filter((d) => d.active);
   if(want){ const one = list.find((d) => d.id === want); if(one) list = [one]; }
   $("tabDo").innerHTML = `<h1>Kiểm tra chương trình khuyến mại</h1>
-    <div class="muted" style="margin-bottom:10px">Khách hàng ảo sẽ hỏi bạn về CTKM. Trả lời bằng giọng nói trong 5 phút, tối đa 15 câu.</div>
+    <div class="muted" style="margin-bottom:10px">Khách hàng ảo sẽ hỏi bạn về CTKM đang áp dụng ở nhà thuốc của bạn. Trả lời bằng giọng nói trong 5 phút, tối đa 15 câu.</div>
     ${want && !DE_ROWS.some((d) => d.id === want && d.active) ? `<div class="warnBox">Đề trong link đã đóng hoặc không tồn tại.</div>` : ""}
     <div class="card">${list.length ? list.map((d) => `<div class="deItem"><div style="flex:1"><div class="t">${esc(d.title)}</div><div class="m">${d.nQ} câu · 5 phút</div></div>
       <button class="btn btnPrimary" data-de="${esc(d.id)}">Làm bài</button></div>`).join("") : `<div class="muted">Chưa có đề nào đang mở.${ME.isAdmin ? " Vào tab “Tạo đề từ file CTKM”." : ""}</div>`}</div>`;
@@ -345,6 +345,8 @@ function renderAdmin(){
     <div class="card"><h2>2. Kiểm tra bản tóm tắt (AI ra câu hỏi và chấm theo bản này)</h2>
       <div class="small muted">Sửa trực tiếp nếu AI tóm tắt sai/thiếu. Xoá phần chương trình không muốn kiểm tra.</div>
       <label class="f" for="aTitle">Tên đề</label><input type="text" id="aTitle" placeholder="VD: CTKM T11-12/2026 (23/11–31/12)">
+      <label class="f" for="aShops">Nhà thuốc được làm đề này</label><input type="text" id="aShops" placeholder="VD: 58, 59, 72, 74, 89, 95, 121, 122, 163 — để trống = mọi nhà thuốc">
+      <div class="small muted">Nhân viên chỉ thấy đề nếu nhà thuốc của mình có trong danh sách. AI chỉ hỏi và chấm theo chương trình áp dụng ở nhà thuốc của người làm bài.</div>
       <label class="f" for="aN">Số câu tối đa</label><select id="aN" style="max-width:160px"><option>15</option><option>12</option><option>10</option><option>8</option></select>
       <label class="f" for="aSum">Nội dung</label><textarea id="aSum"></textarea>
       <div class="row" style="margin-top:10px"><button class="btn btnPrimary" id="aSave">Lưu & lấy link</button><button class="btn" id="aNew">Làm đề mới</button><span id="aSaveMsg" class="small"></span></div></div>
@@ -352,19 +354,19 @@ function renderAdmin(){
   $("aFile").onchange = onAdminFile;
   $("aExtract").onclick = onAdminExtract;
   $("aSave").onclick = onAdminSave;
-  $("aNew").onclick = () => { ADM.editId = null; $("aTitle").value = ""; $("aSum").value = ""; $("aSaveMsg").textContent = ""; };
+  $("aNew").onclick = () => { ADM.editId = null; $("aTitle").value = ""; $("aSum").value = ""; $("aShops").value = ""; $("aSaveMsg").textContent = ""; };
   drawDeList();
 }
 function deLink(id){ return location.origin + location.pathname + "?de=" + encodeURIComponent(id); }
 function drawDeList(){
   $("aList").innerHTML = DE_ROWS.length ? DE_ROWS.map((d) => `<div class="deItem"><div style="flex:1 1 260px"><div class="t">${esc(d.title)} ${d.active ? `<span class="chip g">Đang mở</span>` : `<span class="chip">Đã đóng</span>`}</div>
-      <div class="m">${d.nQ} câu · cập nhật ${fmtDT(d.updatedAt)}${d.fileName ? " · " + esc(d.fileName) : ""}</div><div class="m" style="word-break:break-all">${esc(deLink(d.id))}</div></div>
+      <div class="m">${d.shops && d.shops.length ? "NT " + esc(d.shops.join(", ")) : "Mọi nhà thuốc"} · ${d.nQ} câu · cập nhật ${fmtDT(d.updatedAt)}${d.fileName ? " · " + esc(d.fileName) : ""}</div><div class="m" style="word-break:break-all">${esc(deLink(d.id))}</div></div>
       <button class="btn" data-copy="${esc(d.id)}">Chép link</button><button class="btn" data-edit="${esc(d.id)}">Sửa</button><button class="btn" data-tog="${esc(d.id)}">${d.active ? "Đóng đề" : "Mở lại"}</button></div>`).join("")
     : `<div class="muted">Chưa có đề.</div>`;
   $("aList").querySelectorAll("[data-copy]").forEach((b) => b.onclick = async () => { const l = deLink(b.dataset.copy); try{ await navigator.clipboard.writeText(l); b.textContent = "Đã chép ✓"; } catch(e){ prompt("Chép link:", l); } });
-  $("aList").querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => { const d = DE_ROWS.find((x) => x.id === b.dataset.edit); ADM.editId = d.id; $("aTitle").value = d.title; $("aSum").value = d.summary || ""; $("aN").value = String(d.nQ); $("aTitle").scrollIntoView({ behavior:"smooth" }); });
+  $("aList").querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => { const d = DE_ROWS.find((x) => x.id === b.dataset.edit); ADM.editId = d.id; $("aTitle").value = d.title; $("aShops").value = (d.shops || []).join(", "); $("aSum").value = d.summary || ""; $("aN").value = String(d.nQ); $("aTitle").scrollIntoView({ behavior:"smooth" }); });
   $("aList").querySelectorAll("[data-tog]").forEach((b) => b.onclick = async () => { const d = DE_ROWS.find((x) => x.id === b.dataset.tog); b.disabled = true;
-    try{ await api("deSave", { id:d.id, title:d.title, summary:d.summary, nQ:d.nQ, fileName:d.fileName, active: !d.active }); d.active = !d.active; drawDeList(); } catch(e){ alert(e.message); b.disabled = false; } });
+    try{ await api("deSave", { id:d.id, title:d.title, summary:d.summary, nQ:d.nQ, shops:d.shops || [], fileName:d.fileName, active: !d.active }); d.active = !d.active; drawDeList(); } catch(e){ alert(e.message); b.disabled = false; } });
 }
 async function onAdminFile(){
   const f = $("aFile").files[0]; if(!f) return;
@@ -404,16 +406,22 @@ async function onAdminExtract(){
   const text = buildSourceText();
   if(text.length < 50){ $("aMsg").innerHTML = `<span class="err">Chọn file / sheet hoặc dán nội dung trước.</span>`; return; }
   $("aExtract").disabled = true; $("aMsg").innerHTML = `<span class="muted">AI đang đọc ${Math.round(text.length/1000)} nghìn ký tự… (khoảng 30–90 giây)</span>`;
-  try{ const j = await api("extract", { text }, 240000); $("aSum").value = j.summary; $("aMsg").innerHTML = `<span class="ok">Xong — kiểm tra bản tóm tắt bên dưới rồi bấm “Lưu & lấy link”.</span>`; $("aSum").scrollIntoView({ behavior:"smooth" }); }
+  try{ const j = await api("extract", { text }, 240000); $("aSum").value = j.summary; if(!$("aShops").value.trim()) $("aShops").value = guessShops(j.summary).join(", "); $("aMsg").innerHTML = `<span class="ok">Xong — kiểm tra bản tóm tắt bên dưới rồi bấm “Lưu & lấy link”.</span>`; $("aSum").scrollIntoView({ behavior:"smooth" }); }
   catch(e){ $("aMsg").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
   $("aExtract").disabled = false;
+}
+// Đoán danh sách nhà thuốc áp dụng từ bản tóm tắt ("NT58,59,72…", "Nhà thuốc 95,121")
+function guessShops(t){
+  const out = new Set(); const re = /(?:\bNT|nhà thuốc)\s*:?\s*((?:\d{1,4}\s*(?:,|;|và|\/|-)?\s*)+)/gi; let m;
+  while((m = re.exec(String(t || "")))){ (m[1].match(/\d{1,4}/g) || []).forEach((x) => { const n = Number(x); if(n > 0 && n < 2000) out.add(String(n)); }); }
+  return Array.from(out).sort((a, b) => a - b);
 }
 async function onAdminSave(){
   const title = $("aTitle").value.trim(), summary = $("aSum").value.trim();
   if(!title || summary.length < 50){ $("aSaveMsg").innerHTML = `<span class="err">Cần tên đề và nội dung.</span>`; return; }
   $("aSave").disabled = true;
   try{
-    const j = await api("deSave", { id: ADM.editId || undefined, title, summary, nQ: Number($("aN").value), fileName: ADM.fileName || undefined, active:true });
+    const j = await api("deSave", { id: ADM.editId || undefined, title, summary, nQ: Number($("aN").value), shops: $("aShops").value, fileName: ADM.fileName || undefined, active:true });
     ADM.editId = j.id;
     DE_ROWS = (await api("deList")).rows || [];
     drawDeList();
