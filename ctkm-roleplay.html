@@ -433,7 +433,11 @@ async function onAdminSave(){
 // ======================= CHUẨN BỊ: camera, mặt, giọng =======================
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let CAM = { stream:null }, FACE = { lm:null, failed:false, loading:null }, VI_VOICE = null, PRE_DE = null;
-function pickVoice(){ const vs = (window.speechSynthesis && speechSynthesis.getVoices()) || []; VI_VOICE = vs.find((v) => /^vi/i.test(v.lang)) || null; return VI_VOICE; }
+function pickVoice(){
+  const vs = ((window.speechSynthesis && speechSynthesis.getVoices()) || []).filter((v) => /^vi/i.test(v.lang));
+  const score = (v) => (/natural/i.test(v.name) ? 40 : 0) + (/online/i.test(v.name) ? 20 : 0) + (/google/i.test(v.name) ? 15 : 0) + (/hoaimy|linh|female|nữ/i.test(v.name) ? 5 : 0) + (v.localService === false ? 3 : 0);
+  VI_VOICE = vs.sort((a, b) => score(b) - score(a))[0] || null; return VI_VOICE;
+}
 if(window.speechSynthesis){ pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 async function loadFace(){
   if(FACE.lm || FACE.failed) return FACE.lm;
@@ -455,7 +459,8 @@ async function openPre(de){
   show("pre");
   const set = (id, ok, txt) => { $(id).innerHTML = (ok === true ? "✅ " : ok === false ? "❌ " : "⏳ ") + txt; };
   set("ckSpeech", !!SR, SR ? "Trình duyệt nhận được giọng nói tiếng Việt" : "Trình duyệt này không nhận giọng nói — mở bằng <b>Chrome</b> (Android/máy tính) hoặc <b>Safari</b> (iPhone)");
-  pickVoice(); set("ckVoice", true, "Giọng khách do AI tạo như người thật — bật loa hoặc đeo tai nghe");
+  pickVoice(); set("ckVoice", VI_VOICE ? true : null, VI_VOICE ? `Giọng khách: ${esc(VI_VOICE.name)} — bật loa hoặc đeo tai nghe` : "Máy chưa có giọng đọc tiếng Việt — câu của khách hiện bằng chữ (cài giọng tiếng Việt trong Cài đặt › Chuyển văn bản thành giọng nói, hoặc mở bằng Edge)");
+  setTimeout(() => { if(pickVoice()) set("ckVoice", true, `Giọng khách: ${esc(VI_VOICE.name)} — bật loa hoặc đeo tai nghe`); }, 1500);
   set("ckCam", null, "Đang mở camera — bấm <b>Cho phép</b> khi máy hỏi");
   try{
     if(!CAM.stream || !CAM.stream.active) CAM.stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:"user", width:{ ideal:480 }, height:{ ideal:360 }, frameRate:{ ideal:15, max:20 } }, audio:false });
@@ -517,9 +522,8 @@ $("startBtn").onclick = async () => {
   catch(e){ $("preMsg").textContent = e.message; $("startBtn").disabled = false; return; }
   // tải trước giọng khách câu 1 (tối đa 8 giây) rồi mới bắt đầu tính giờ
   TEST.id = j.attemptId; TEST.qs = j.questions; TEST.voice = {}; TEST.running = true;
-  $("preMsg").innerHTML = `<span class="muted">Đang chuẩn bị giọng khách…</span>`;
-  prefetchVoice(0); prefetchVoice(1);
-  await Promise.race([TEST.voice[0], new Promise((r) => setTimeout(r, 8000))]);
+  if(USE_AI_VOICE){ $("preMsg").innerHTML = `<span class="muted">Đang chuẩn bị giọng khách…</span>`;
+    prefetchVoice(0); prefetchVoice(1); await Promise.race([TEST.voice[0], new Promise((r) => setTimeout(r, 8000))]); }
   beginTest(j);
 };
 function beginTest(j){
@@ -570,7 +574,11 @@ function pcmToWavUrl(b64, rate){
   const u8 = new Uint8Array(buf, 44); for(let i=0;i<n;i++) u8[i] = bin.charCodeAt(i);
   return URL.createObjectURL(new Blob([buf], { type:"audio/wav" }));
 }
+// 2/12/2026 (Phương: "chi phí cao quá, chuyển sang giọng chi phí thấp nhất"): TẮT giọng AI máy chủ — dùng giọng đọc MIỄN PHÍ của máy,
+// ưu tiên giọng tự nhiên nhất có sẵn (Edge: "HoaiMy/NamMinh Online (Natural)", Chrome: "Google tiếng Việt"). Bật lại: USE_AI_VOICE = true.
+const USE_AI_VOICE = false;
 function prefetchVoice(i){
+  if(!USE_AI_VOICE) return;
   if(!TEST.voice || i >= TEST.qs.length || TEST.voice[i]) return;
   TEST.voice[i] = api("say", { attemptId: TEST.id, i }, 45000).then((j) => pcmToWavUrl(j.pcm, j.rate)).catch(() => null);
 }
@@ -578,6 +586,7 @@ function speakQ(i, done){
   prefetchVoice(i);
   let fired = false; const fin = () => { if(fired) return; fired = true; done(); };
   const fallback = () => speak(TEST.qs[i], fin);
+  if(!USE_AI_VOICE) return fallback();
   const timeout = new Promise((r) => setTimeout(() => r("slow"), 7000));
   Promise.race([TEST.voice[i], timeout]).then((url) => {
     if(!TEST.running || TEST.i !== i) return;
@@ -593,7 +602,7 @@ function speak(text, done){
   if(!window.speechSynthesis || !VI_VOICE){ setTimeout(done, 400); return; }
   try{
     speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text); u.lang = "vi-VN"; u.voice = VI_VOICE; u.rate = 1.05;
+    const u = new SpeechSynthesisUtterance(text); u.lang = "vi-VN"; u.voice = VI_VOICE; u.rate = /natural|online/i.test(VI_VOICE.name) ? 1.0 : 0.95; u.pitch = 1.05;
     let fired = false; const fin = () => { if(fired) return; fired = true; done(); };
     u.onend = fin; u.onerror = fin;
     setTimeout(fin, Math.min(20000, 1500 + text.length * 90)); // phòng khi máy không báo đọc xong
