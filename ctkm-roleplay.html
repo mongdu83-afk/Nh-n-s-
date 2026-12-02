@@ -663,21 +663,35 @@ function askQ(){
 }
 $("replayBtn").onclick = () => { if(!TEST.running) return; const myI = TEST.i; stopListen(); stopVoice(); $("micState").textContent = "Khách đang nói…"; speakQ(myI, () => { if(TEST.running && TEST.i === myI) startListen(); }); };
 function drawAns(){ $("ansFinal").textContent = TEST.final; $("ansInterim").textContent = TEST.interim; }
+// 2/12/2026 (Phương: "sao ghi nhận lại nhiều chữ lặp lại"): Chrome trên Android trả mỗi kết quả là CẢ ĐOẠN đã nói từ đầu
+// (cộng dồn), nối lại sẽ lặp chữ. Ghép lại theo cả danh sách kết quả: câu sau bắt đầu bằng câu trước thì THAY, không nối.
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
+function srNorm(t){ return String(t || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(); }
+function srJoin(results){
+  const parts = [];
+  for(let k = 0; k < results.length; k++){
+    const t = String(results[k][0].transcript || "").trim(); if(!t) continue;
+    const last = parts.length ? parts[parts.length - 1] : null;
+    if(last != null && srNorm(t).startsWith(srNorm(last))) parts[parts.length - 1] = t;
+    else if(last != null && srNorm(last).startsWith(srNorm(t))) continue;
+    else parts.push(t);
+  }
+  return parts.join(" ").replace(/\s+/g, " ").trim();
+}
+function srAppend(base, add){
+  add = String(add || "").trim(); if(!add) return base;
+  if(base && srNorm(add).startsWith(srNorm(base))) return add; // máy trả lại cả đoạn cũ
+  if(base && srNorm(base).endsWith(srNorm(add))) return base;
+  return (base + " " + add).replace(/\s+/g, " ").trim();
+}
 function startListen(){
   if(!SR || !TEST.running) return;
   TEST.listening = true;
-  const r = new SR(); r.lang = "vi-VN"; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
-  TEST.rec = r;
-  r.onresult = (e) => {
-    let interim = "";
-    for(let k = e.resultIndex; k < e.results.length; k++){
-      const t = e.results[k][0].transcript;
-      if(e.results[k].isFinal) TEST.final = (TEST.final + " " + t).replace(/\s+/g, " ").trim(); else interim += t;
-    }
-    TEST.interim = interim; drawAns();
-  };
+  const r = new SR(); r.lang = "vi-VN"; r.continuous = !IS_ANDROID; r.interimResults = true; r.maxAlternatives = 1;
+  TEST.rec = r; TEST.interim = "";
+  r.onresult = (e) => { TEST.interim = srJoin(e.results); drawAns(); };
   r.onerror = (e) => { if(e.error === "not-allowed" || e.error === "service-not-allowed"){ TEST.listening = false; $("micState").innerHTML = `<span class="err">Chưa cho phép micro — cho phép rồi bấm “Nói lại”.</span>`; } };
-  r.onend = () => { if(TEST.rec === r && TEST.listening && TEST.running){ if(TEST.interim){ TEST.final = (TEST.final + " " + TEST.interim).trim(); TEST.interim = ""; drawAns(); } try{ r.start(); } catch(e){} } };
+  r.onend = () => { if(TEST.rec === r && TEST.listening && TEST.running){ if(TEST.interim){ TEST.final = srAppend(TEST.final, TEST.interim); TEST.interim = ""; drawAns(); } try{ r.start(); } catch(e){} } };
   try{ r.start(); } catch(e){}
   $("micState").innerHTML = `<span class="micDot"></span> Đang nghe — mời bạn trả lời`;
 }
@@ -685,7 +699,7 @@ function stopListen(){
   TEST.listening = false;
   const r = TEST.rec; TEST.rec = null;
   if(r){ try{ r.onend = null; r.stop(); } catch(e){} }
-  if(TEST.interim){ TEST.final = (TEST.final + " " + TEST.interim).trim(); TEST.interim = ""; }
+  if(TEST.interim){ TEST.final = srAppend(TEST.final, TEST.interim); TEST.interim = ""; }
 }
 function saveCur(){
   if(TEST.i >= TEST.qs.length) return;
