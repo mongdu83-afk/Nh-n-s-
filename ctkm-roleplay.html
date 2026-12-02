@@ -477,7 +477,9 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 // ghi âm từng câu trả lời rồi gửi AI chép lời (AI biết sẵn tên SP/quà trong CTKM); video quay kèm tiếng.
 // Tắt (quay về nhận giọng miễn phí của trình duyệt): USE_AI_STT = false.
 let USE_AI_STT = true; // tự quay về cách cũ nếu máy chủ chưa cài chức năng "stt"
-const AUD_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"];
+// 2/12/2026: iPhone ghi webm ra file rỗng (bài của NV dùng iPhone: video 6 byte, 0/8 câu) → máy Apple ưu tiên mp4
+const IS_APPLE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) || (/Safari/.test(navigator.userAgent) && !/Chrome|CriOS|Android|Edg/.test(navigator.userAgent));
+const AUD_TYPES = IS_APPLE ? ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"] : ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"];
 function audioMime(){ return AUD_TYPES.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || ""; }
 function blobB64(b){ return new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1] || ""); fr.onerror = no; fr.readAsDataURL(b); }); }
 let CAM = { stream:null }, FACE = { lm:null, failed:false, loading:null }, VI_VOICE = null, PRE_DE = null;
@@ -599,14 +601,14 @@ $("startBtn").onclick = async () => {
 function beginTest(j){
   Object.assign(TEST, { running:true, voice: TEST.voice || {}, id:j.attemptId, qs:j.questions, limit:j.limitSec || LIMIT_SEC, i:0, answers:j.questions.map(() => ({ text:"", sec:0 })),
     t0: Date.now(), qT0: Date.now(), final:"", interim:"", rec:null, listening:false, recorder:null, chunks:[], mime:"", finished:false,
-    clips: j.questions.map(() => []), stt: {}, aRec:null, aT0:0,
+    clips: j.questions.map(() => []), stt: {}, aRec:null, aT0:0, diag:[], sttFallback:false,
     pr:{ awaySec:0, noFaceSec:0, multiFaceSec:0, awayN:0, hiddenN:0, badRun:0, counted:false, lastT:performance.now(), ok: !!FACE.lm } });
   show("test");
   $("camVideo").srcObject = CAM.stream; $("camBox").classList.remove("hidden");
   // quay video
   try{
     const withAud = CAM.stream.getAudioTracks().length > 0;
-    const types = withAud ? ["video/webm;codecs=vp8,opus", "video/webm", "video/mp4"] : ["video/webm;codecs=vp8", "video/webm", "video/mp4"]; TEST.mime = types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+    const types = IS_APPLE ? ["video/mp4", "video/webm"] : withAud ? ["video/webm;codecs=vp8,opus", "video/webm", "video/mp4"] : ["video/webm;codecs=vp8", "video/webm", "video/mp4"]; TEST.mime = types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
     const vo = { videoBitsPerSecond: 220000 }; if(withAud) vo.audioBitsPerSecond = 32000; if(TEST.mime) vo.mimeType = TEST.mime;
     TEST.recorder = new MediaRecorder(CAM.stream, vo);
     TEST.recorder.ondataavailable = (e) => { if(e.data && e.data.size) TEST.chunks.push(e.data); };
@@ -724,11 +726,19 @@ function startRec(){
     const mime = audioMime(); const o = { audioBitsPerSecond: 24000 }; if(mime) o.mimeType = mime;
     const mr = new MediaRecorder(new MediaStream([tr]), o); const chunks = []; const myI = TEST.i;
     mr.ondataavailable = (e) => { if(e.data && e.data.size) chunks.push(e.data); };
-    mr.done = new Promise((ok) => { mr.onstop = () => { if(chunks.length && !mr.discard) TEST.clips[myI].push(new Blob(chunks, { type: (mr.mimeType || mime || "audio/webm").split(";")[0] })); ok(); }; });
+    mr.done = new Promise((ok) => { mr.onstop = () => { const b = new Blob(chunks, { type: (mr.mimeType || mime || "audio/webm").split(";")[0] });
+      TEST.diag.push(myI + ":" + b.size); if(chunks.length && !mr.discard) TEST.clips[myI].push(b); ok(); }; });
     mr.start(); TEST.aRec = mr; TEST.aT0 = Date.now(); TEST.listening = true;
     $("micState").innerHTML = `<span class="micDot"></span> Đang ghi âm — mời bạn trả lời`;
     TEST.final = ""; TEST.interim = "AI sẽ chép lời khi nộp bài"; drawAns();
-  } catch(e){ console.error("aRec", e); }
+  } catch(e){ console.error("aRec", e); TEST.diag.push("startErr:" + (e.name || e.message)); recBroken(); }
+}
+// máy không ghi được âm (file rỗng / lỗi) → chuyển sang nhận giọng của trình duyệt cho các câu còn lại
+function recBroken(){
+  if(!USE_AI_STT) return;
+  const wasRec = !!TEST.aRec; stopRec(true);
+  USE_AI_STT = false; TEST.sttFallback = true;
+  if(TEST.running && SR && wasRec){ TEST.final = ""; TEST.interim = ""; drawAns(); startListen(); $("micState").innerHTML = `<span class="micDot"></span> Đang nghe (máy chuyển chữ trực tiếp) — mời bạn trả lời`; }
 }
 function stopRec(discard){
   const mr = TEST.aRec; TEST.aRec = null; TEST.listening = false;
@@ -737,7 +747,8 @@ function stopRec(discard){
   return Promise.race([mr.done, new Promise((r) => setTimeout(r, 3000))]);
 }
 async function sendStt(i){
-  const clips = (TEST.clips[i] || []).filter((b) => b.size > 1500); if(!clips.length) return "";
+  const clips = (TEST.clips[i] || []).filter((b) => b.size > 1500);
+  if(!clips.length){ if((Date.now() - TEST.t0) > 3000 && (TEST.answers[i].sec || 0) >= 4) recBroken(); return ""; }
   const data = []; for(const b of clips) data.push({ mime: b.type || "audio/webm", data: await blobB64(b) });
   let last = null;
   for(let k = 1; k <= 3; k++){
@@ -769,7 +780,7 @@ function saveCur(){
   if(TEST.i >= TEST.qs.length) return;
   const i = TEST.i; const stopped = stopListen();
   const a = TEST.answers[i]; a.sec += Math.round((Date.now() - TEST.qT0) / 1000);
-  if(USE_AI_STT){ TEST.stt[i] = Promise.resolve(stopped).then(() => sendStt(i)).then((t) => { a.text = t; }, (e) => { a.sttError = String(e.message || e).slice(0, 120); }); }
+  if(USE_AI_STT){ TEST.stt[i] = Promise.resolve(stopped).then(() => sendStt(i)).then((t) => { if(t || !a.text) a.text = t; }, (e) => { a.sttError = String(e.message || e).slice(0, 120); }); }
   else a.text = TEST.final.trim();
 }
 $("nextBtn").onclick = () => {
@@ -812,11 +823,12 @@ async function finishTest(reason){
       } catch(e){ console.error("upload", e); proctor.note = "Tải video lỗi: " + (e.code || e.message); }
     }
   }
-  if(USE_AI_STT){
+  if(Object.keys(TEST.stt || {}).length){
     $("subMsg").textContent = "AI đang nghe lại câu trả lời…";
     await Promise.race([Promise.all(Object.values(TEST.stt)), new Promise((r) => setTimeout(r, 120000))]);
     const bad = TEST.answers.filter((a) => a.sttError).length; if(bad) proctor.note = (proctor.note ? proctor.note + "; " : "") + `${bad} câu chưa chép được lời`;
   }
+  proctor.note = (proctor.note ? proctor.note + "; " : "") + `rec ${IS_APPLE ? "apple" : "other"} v:${blob ? blob.type + "/" + blob.size : "none"} a:${(TEST.diag || []).join(",")}${TEST.sttFallback ? " fallbackSR" : ""}`.slice(0, 190);
   $("subMsg").textContent = "AI đang chấm bài… (khoảng 20–60 giây)"; $("upProg").style.width = "100%";
   window.removeEventListener("beforeunload", onUnload);
   let err = null;
