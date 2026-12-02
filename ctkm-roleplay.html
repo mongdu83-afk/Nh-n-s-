@@ -455,8 +455,7 @@ async function openPre(de){
   show("pre");
   const set = (id, ok, txt) => { $(id).innerHTML = (ok === true ? "✅ " : ok === false ? "❌ " : "⏳ ") + txt; };
   set("ckSpeech", !!SR, SR ? "Trình duyệt nhận được giọng nói tiếng Việt" : "Trình duyệt này không nhận giọng nói — mở bằng <b>Chrome</b> (Android/máy tính) hoặc <b>Safari</b> (iPhone)");
-  pickVoice(); set("ckVoice", VI_VOICE ? true : null, VI_VOICE ? "Có giọng đọc tiếng Việt" : "Máy chưa có giọng đọc tiếng Việt — vẫn làm được, câu của khách hiện bằng chữ");
-  setTimeout(() => { if(!VI_VOICE && pickVoice()) set("ckVoice", true, "Có giọng đọc tiếng Việt"); }, 1500);
+  pickVoice(); set("ckVoice", true, "Giọng khách do AI tạo như người thật — bật loa hoặc đeo tai nghe");
   set("ckCam", null, "Đang mở camera — bấm <b>Cho phép</b> khi máy hỏi");
   try{
     if(!CAM.stream || !CAM.stream.active) CAM.stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:"user", width:{ ideal:480 }, height:{ ideal:360 }, frameRate:{ ideal:15, max:20 } }, audio:false });
@@ -513,12 +512,18 @@ $("startBtn").onclick = async () => {
   $("startBtn").disabled = true; $("preMsg").innerHTML = `<span class="muted">AI đang chuẩn bị khách hàng… (10–30 giây)</span>`;
   // mở khoá giọng đọc trên điện thoại (phải gọi trong lúc bấm)
   try{ if(window.speechSynthesis){ const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } } catch(e){}
+  try{ PLAYER.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA="; const pp = PLAYER.play(); if(pp && pp.catch) pp.catch(() => {}); } catch(e){}
   let j; try{ j = await api("start", { deId: PRE_DE.id }, 120000); }
   catch(e){ $("preMsg").textContent = e.message; $("startBtn").disabled = false; return; }
+  // tải trước giọng khách câu 1 (tối đa 8 giây) rồi mới bắt đầu tính giờ
+  TEST.id = j.attemptId; TEST.qs = j.questions; TEST.voice = {}; TEST.running = true;
+  $("preMsg").innerHTML = `<span class="muted">Đang chuẩn bị giọng khách…</span>`;
+  prefetchVoice(0); prefetchVoice(1);
+  await Promise.race([TEST.voice[0], new Promise((r) => setTimeout(r, 8000))]);
   beginTest(j);
 };
 function beginTest(j){
-  Object.assign(TEST, { running:true, id:j.attemptId, qs:j.questions, limit:j.limitSec || LIMIT_SEC, i:0, answers:j.questions.map(() => ({ text:"", sec:0 })),
+  Object.assign(TEST, { running:true, voice: TEST.voice || {}, id:j.attemptId, qs:j.questions, limit:j.limitSec || LIMIT_SEC, i:0, answers:j.questions.map(() => ({ text:"", sec:0 })),
     t0: Date.now(), qT0: Date.now(), final:"", interim:"", rec:null, listening:false, recorder:null, chunks:[], mime:"", finished:false,
     pr:{ awaySec:0, noFaceSec:0, multiFaceSec:0, awayN:0, hiddenN:0, badRun:0, counted:false, lastT:performance.now(), ok: !!FACE.lm } });
   show("test");
@@ -556,6 +561,34 @@ function watch(){
   $("lookWarn").classList.toggle("hidden", !(bad && p.badRun >= 1));
   $("lookWarn").textContent = st === "multi" ? "⚠ Chỉ một người trong khung hình" : "⚠ Hãy nhìn vào màn hình — máy đang ghi lại";
 }
+// 2/12/2026 (Phương: "giọng AI hơi robot"): giọng khách do máy chủ tạo bằng Gemini TTS (1 giọng thân thiện/bài), tải trước câu kế tiếp;
+// lỗi hoặc chậm quá 7 giây thì dùng giọng đọc của máy như cũ.
+const PLAYER = new Audio(); PLAYER.preload = "auto";
+function pcmToWavUrl(b64, rate){
+  const bin = atob(b64); const n = bin.length; const buf = new ArrayBuffer(44 + n); const v = new DataView(buf); const w = (o, str) => { for(let i=0;i<str.length;i++) v.setUint8(o+i, str.charCodeAt(i)); };
+  rate = rate || 24000; w(0,"RIFF"); v.setUint32(4, 36 + n, true); w(8,"WAVE"); w(12,"fmt "); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true); v.setUint32(24,rate,true); v.setUint32(28,rate*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true); w(36,"data"); v.setUint32(40,n,true);
+  const u8 = new Uint8Array(buf, 44); for(let i=0;i<n;i++) u8[i] = bin.charCodeAt(i);
+  return URL.createObjectURL(new Blob([buf], { type:"audio/wav" }));
+}
+function prefetchVoice(i){
+  if(!TEST.voice || i >= TEST.qs.length || TEST.voice[i]) return;
+  TEST.voice[i] = api("say", { attemptId: TEST.id, i }, 45000).then((j) => pcmToWavUrl(j.pcm, j.rate)).catch(() => null);
+}
+function speakQ(i, done){
+  prefetchVoice(i);
+  let fired = false; const fin = () => { if(fired) return; fired = true; done(); };
+  const fallback = () => speak(TEST.qs[i], fin);
+  const timeout = new Promise((r) => setTimeout(() => r("slow"), 7000));
+  Promise.race([TEST.voice[i], timeout]).then((url) => {
+    if(!TEST.running || TEST.i !== i) return;
+    if(!url || url === "slow") return fallback();
+    try{
+      PLAYER.onended = fin; PLAYER.onerror = fallback; PLAYER.src = url;
+      const pr = PLAYER.play(); if(pr && pr.catch) pr.catch(fallback);
+    } catch(e){ fallback(); }
+  });
+}
+function stopVoice(){ try{ PLAYER.onended = null; PLAYER.onerror = null; PLAYER.pause(); } catch(e){} try{ speechSynthesis.cancel(); } catch(e){} }
 function speak(text, done){
   if(!window.speechSynthesis || !VI_VOICE){ setTimeout(done, 400); return; }
   try{
@@ -575,10 +608,10 @@ function askQ(){
   TEST.final = TEST.answers[i].text || ""; TEST.interim = ""; drawAns();
   stopListen(); $("micState").textContent = "Khách đang nói…"; $("nextBtn").disabled = true;
   TEST.qT0 = Date.now();
-  const myI = i;
-  speak(TEST.qs[i], () => { if(TEST.running && TEST.i === myI){ $("nextBtn").disabled = false; startListen(); } });
+  const myI = i; prefetchVoice(i + 1);
+  speakQ(i, () => { if(TEST.running && TEST.i === myI){ $("nextBtn").disabled = false; startListen(); } });
 }
-$("replayBtn").onclick = () => { if(!TEST.running) return; const myI = TEST.i; stopListen(); $("micState").textContent = "Khách đang nói…"; speak(TEST.qs[myI], () => { if(TEST.running && TEST.i === myI) startListen(); }); };
+$("replayBtn").onclick = () => { if(!TEST.running) return; const myI = TEST.i; stopListen(); stopVoice(); $("micState").textContent = "Khách đang nói…"; speakQ(myI, () => { if(TEST.running && TEST.i === myI) startListen(); }); };
 function drawAns(){ $("ansFinal").textContent = TEST.final; $("ansInterim").textContent = TEST.interim; }
 function startListen(){
   if(!SR || !TEST.running) return;
@@ -612,17 +645,17 @@ function saveCur(){
 $("nextBtn").onclick = () => {
   if(!TEST.running) return;
   // chờ 0.6 giây để máy nhận nốt câu vừa nói
-  $("nextBtn").disabled = true;
+  $("nextBtn").disabled = true; stopVoice();
   setTimeout(() => { if(!TEST.running) return; saveCur(); TEST.i++; if(TEST.i >= TEST.qs.length) finishTest("done"); else askQ(); }, 600);
 };
-$("redoBtn").onclick = () => { if(!TEST.running) return; stopListen(); TEST.final = ""; TEST.interim = ""; TEST.answers[TEST.i].text = ""; drawAns(); try{ speechSynthesis.cancel(); } catch(e){} $("nextBtn").disabled = false; startListen(); };
+$("redoBtn").onclick = () => { if(!TEST.running) return; stopListen(); TEST.final = ""; TEST.interim = ""; TEST.answers[TEST.i].text = ""; drawAns(); stopVoice(); $("nextBtn").disabled = false; startListen(); };
 $("endBtn").onclick = () => { if(TEST.running && confirm("Nộp bài ngay? Các câu chưa trả lời được 0 điểm.")) finishTest("early"); };
 
 async function finishTest(reason){
   if(TEST.finished) return; TEST.finished = true;
   saveCur(); TEST.running = false;
   clearInterval(TEST.tick); clearInterval(TEST.watch);
-  try{ speechSynthesis.cancel(); } catch(e){}
+  stopVoice();
   document.removeEventListener("visibilitychange", onVis);
   $("lookWarn").classList.add("hidden"); $("camBox").classList.add("hidden");
   show("submitting"); $("subMsg").textContent = reason === "timeout" ? "Hết giờ! Đang tải video lên…" : "Đang tải video lên…";
