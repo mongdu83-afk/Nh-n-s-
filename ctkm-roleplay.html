@@ -361,12 +361,53 @@ function deLink(id){ return location.origin + location.pathname + "?de=" + encod
 function drawDeList(){
   $("aList").innerHTML = DE_ROWS.length ? DE_ROWS.map((d) => `<div class="deItem"><div style="flex:1 1 260px"><div class="t">${esc(d.title)} ${d.active ? `<span class="chip g">Đang mở</span>` : `<span class="chip">Đã đóng</span>`}</div>
       <div class="m">${d.shops && d.shops.length ? "NT " + esc(d.shops.join(", ")) : "Mọi nhà thuốc"} · ${d.nQ} câu · cập nhật ${fmtDT(d.updatedAt)}${d.fileName ? " · " + esc(d.fileName) : ""}</div><div class="m" style="word-break:break-all">${esc(deLink(d.id))}</div></div>
-      <button class="btn" data-copy="${esc(d.id)}">Chép link</button><button class="btn" data-edit="${esc(d.id)}">Sửa</button><button class="btn" data-tog="${esc(d.id)}">${d.active ? "Đóng đề" : "Mở lại"}</button></div>`).join("")
+      <button class="btn" data-copy="${esc(d.id)}">Chép link</button><button class="btn" data-edit="${esc(d.id)}">Sửa</button><button class="btn" data-bank="${esc(d.id)}">Bộ câu hỏi soạn sẵn</button><button class="btn" data-tog="${esc(d.id)}">${d.active ? "Đóng đề" : "Mở lại"}</button></div>`).join("")
     : `<div class="muted">Chưa có đề.</div>`;
   $("aList").querySelectorAll("[data-copy]").forEach((b) => b.onclick = async () => { const l = deLink(b.dataset.copy); try{ await navigator.clipboard.writeText(l); b.textContent = "Đã chép ✓"; } catch(e){ prompt("Chép link:", l); } });
   $("aList").querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => { const d = DE_ROWS.find((x) => x.id === b.dataset.edit); ADM.editId = d.id; $("aTitle").value = d.title; $("aShops").value = (d.shops || []).join(", "); $("aSum").value = d.summary || ""; $("aN").value = String(d.nQ); $("aTitle").scrollIntoView({ behavior:"smooth" }); });
+  $("aList").querySelectorAll("[data-bank]").forEach((b) => b.onclick = () => openBank(DE_ROWS.find((x) => x.id === b.dataset.bank)));
   $("aList").querySelectorAll("[data-tog]").forEach((b) => b.onclick = async () => { const d = DE_ROWS.find((x) => x.id === b.dataset.tog); b.disabled = true;
     try{ await api("deSave", { id:d.id, title:d.title, summary:d.summary, nQ:d.nQ, shops:d.shops || [], fileName:d.fileName, active: !d.active }); d.active = !d.active; drawDeList(); } catch(e){ alert(e.message); b.disabled = false; } });
+}
+// 2/12/2026 (Phương: "bình quân mỗi người có 5 bộ"): soạn sẵn bộ câu hỏi theo nhà thuốc — nhân viên làm bài lấy bộ mình chưa làm
+async function openBank(d){
+  const root = $("modalRoot");
+  root.innerHTML = `<div class="modal"><div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Bộ câu hỏi soạn sẵn · ${esc(d.title)}</h2><button class="btn" id="bkClose">Đóng</button></div>
+    <div class="small muted" style="margin:6px 0">Mỗi nhà thuốc soạn sẵn <b>5 bộ × số nhân viên</b>, mỗi bộ theo đúng chương trình của nhà thuốc đó. Nhân viên làm bài sẽ nhận bộ mình chưa làm (không chờ AI); hết bộ thì AI soạn mới như cũ. Sửa nội dung đề hoặc danh sách nhà thuốc thì các bộ cũ tự xoá. Chi phí khoảng 180đ/bộ.</div>
+    <div id="bkBody" class="muted">Đang tải…</div>
+    <div class="row" style="margin-top:10px"><button class="btn btnPrimary" id="bkBuild">Soạn sẵn cho đủ</button><span id="bkMsg" class="small"></span></div>
+    <div id="bkView" style="margin-top:10px"></div></div></div>`;
+  $("bkClose").onclick = () => root.innerHTML = "";
+  const draw = (rows) => {
+    const tot = rows.reduce((a, r) => ({ t: a.t + r.target, h: a.h + Math.min(r.have, r.target) }), { t:0, h:0 });
+    $("bkBody").innerHTML = `<div class="scroll"><table><thead><tr><th>Nhà thuốc</th><th class="n">Nhân viên</th><th class="n">Cần</th><th class="n">Đã soạn</th><th class="n">Đã dùng</th><th></th></tr></thead><tbody>${rows.map((r) =>
+      `<tr><td>NT${esc(r.shop)}</td><td class="n">${r.staff}</td><td class="n">${r.target}</td><td class="n">${r.have >= r.target ? `<span class="ok">${r.have}</span>` : r.have}</td><td class="n">${r.used}</td><td><button class="btn" data-view="${esc(r.shop)}" ${r.have ? "" : "disabled"}>Xem</button></td></tr>`).join("")}</tbody></table></div>
+      <div class="small" style="margin-top:6px">Tổng: <b>${tot.h}/${tot.t}</b> bộ · còn thiếu ${tot.t - tot.h} bộ ≈ ${((tot.t - tot.h) * 180).toLocaleString("vi-VN")}đ</div>`;
+    $("bkBody").querySelectorAll("[data-view]").forEach((b) => b.onclick = () => viewBank(d, b.dataset.view));
+  };
+  try{ draw((await api("bankStatus", { deId: d.id })).rows); } catch(e){ $("bkBody").innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+  $("bkBuild").onclick = async () => {
+    $("bkBuild").disabled = true; let made = 0;
+    try{
+      for(let k = 0; k < 200; k++){
+        $("bkMsg").innerHTML = `<span class="muted">Đang soạn… đã xong ${made} bộ (để nguyên cửa sổ này)</span>`;
+        const j = await api("bankBuild", { deId: d.id, max: 6 }, 290000);
+        made += j.made; draw(j.rows);
+        if(!j.remaining) { $("bkMsg").innerHTML = `<span class="ok">Xong — đã soạn thêm ${made} bộ.</span>`; break; }
+        if(!j.made){ $("bkMsg").innerHTML = `<span class="err">AI chưa soạn được thêm (đề có thể chưa có chương trình cho vài nhà thuốc). Đã soạn ${made} bộ — bấm lại sau ít phút.</span>`; break; }
+      }
+    } catch(e){ $("bkMsg").innerHTML = `<span class="err">${esc(e.message)} — đã soạn ${made} bộ, bấm lại để soạn tiếp.</span>`; }
+    $("bkBuild").disabled = false;
+  };
+}
+async function viewBank(d, shop){
+  const box = $("bkView"); box.innerHTML = `<div class="muted">Đang tải…</div>`;
+  try{
+    const rows = (await api("bankList", { deId: d.id, shop })).rows;
+    box.innerHTML = `<h2 style="font-size:16px">NT${esc(shop)} · ${rows.length} bộ</h2>` + rows.map((b, i) => `<div class="qres"><div class="h"><div class="k">Bộ ${i+1} ${b.usedN ? `<span class="chip">đã dùng ${b.usedN} lần</span>` : ""}</div><button class="btn btnDanger" data-del="${esc(b.id)}" style="min-height:30px;padding:2px 10px">Xoá bộ</button></div>
+      <ol style="margin:6px 0;padding-left:20px;font-size:13px">${b.questions.map((q) => `<li><b>${esc(q.khach)}</b><div class="muted">${esc(q.dapAn)}</div></li>`).join("")}</ol></div>`).join("");
+    box.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => { if(!confirm("Xoá bộ câu hỏi này?")) return; try{ await api("bankDelete", { id: b.dataset.del }); viewBank(d, shop); } catch(e){ alert(e.message); } });
+  } catch(e){ box.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
 async function onAdminFile(){
   const f = $("aFile").files[0]; if(!f) return;
