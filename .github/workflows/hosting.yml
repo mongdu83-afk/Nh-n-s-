@@ -1,0 +1,27 @@
+# Đưa app (index.html, ctkm.html, ctkm-roleplay.html…) lên Firebase Hosting miễn phí
+# tại https://upharma-176d5.web.app mỗi khi main thay đổi (thay cho Netlify từ 07/12/2026).
+# Dùng secret FIREBASE_SERVICE_ACCOUNT có sẵn.
+name: Firebase Hosting
+on:
+  push:
+    branches: [main, claude/project-thread-701fy6]
+    paths-ignore: ['docs/**', 'tests/**', 'scripts/**', '.github/workflows/auto-assign.yml', '.github/workflows/release-check.yml']
+  workflow_dispatch:
+concurrency:
+  group: hosting
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Deploy
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          npx -y firebase-tools@13.29.1 deploy --only hosting --project upharma-176d5 --non-interactive
