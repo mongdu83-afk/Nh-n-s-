@@ -1,0 +1,28 @@
+name: tmp-dump
+on:
+  push:
+    branches: [claude/project-thread-szyhs1]
+    paths: [tmpdump/dump.js]
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: cd tmpdump && npm install --no-save --no-audit --no-fund firebase-admin@12.7.0 >/dev/null
+      - env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: cd tmpdump && node dump.js
+      - run: |
+          cd tmpdump
+          openssl rand -hex 32 > k.txt
+          gzip -9 out.json
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in out.json.gz -out out.enc -pass file:k.txt
+          openssl pkeyutl -encrypt -pubin -inkey pub.pem -in k.txt -out k.enc
+          rm -f k.txt out.json.gz; rm -rf node_modules package*.json
+          git config user.name "github-actions"; git config user.email "actions@github.com"
+          git add out.enc k.enc && git commit -m "tmp dump" && git push
