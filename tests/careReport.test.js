@@ -97,3 +97,12 @@ test("Khách chưa có lịch sử mua đồng bộ không vào mẫu số quay 
   assert.equal(M(r, "return").den, 0); assert.equal(r.missing.noPurchaseData, 1);
   assert.equal(M(r, "risk").num, 1);
 });
+
+test("Zalo nhà thuốc: chỉ tính lượt careChannel dtp, đơn POS trong 7 ngày sau, khách đủ 7 ngày", () => {
+  const d = (p, day) => ({ ...I(p, day, "con_nhu_cau"), careChannel:"dtp" });
+  const c = (date) => ({ stats:{ purchaseAmountHistory:[{ date, amount:100000 }], lastPurchaseAt:date } });
+  const r = base({ inters:[d("0901", "2026-10-05"), d("0901", "2026-10-09"), d("0902", "2026-10-05"), d("0903", "2026-10-05"), d("0904", "2026-10-28"), d("0905", "2026-10-05"), I("0906", "2026-10-05", "con_nhu_cau")],
+    custs:{ "0901":c("2026-10-12"), "0902":c("2026-10-13"), "0903":c("2026-10-05"), "0904":c("2026-10-29"), "0906":c("2026-10-06") } });
+  const m = M(r, "dtp"); assert.equal(m.den, 3); assert.equal(m.num, 1);
+  assert.match(m.detail, /Đã nhắn 5 khách · chờ đủ 7 ngày 1 · thiếu dữ liệu mua 1/);
+});
